@@ -67,31 +67,45 @@
     <Message Text="Mod obfuscated successfully with Obfuscar" Importance="high" Condition="Exists('$(OutputPath)Tungsten.dll')" />
   </Target>
 
+  <!--
+    Packages bin/Tungsten.zip (Tungsten.dll, modinfo.json, modicon.png and native/**) on every build.
+    The zip is copied into the VintagestoryData Mods folder unless -p:DeployMod=false is passed
+    (build.sh and build.bat pass it and install the versioned zip themselves). -p:ModsPath=...
+    overrides the target folder. Older Tungsten.zip / Tungsten-*.zip files there are removed first
+    so only one copy of the mod loads.
+  -->
   <Target Name="Package" AfterTargets="Obfuscate">
     <PropertyGroup>
       <ModName>Tungsten</ModName>
-      <ModsPath Condition="'$(APPDATA)' != ''">$(APPDATA)\VintagestoryData\Mods</ModsPath>
-      <ModsPath Condition="'$(APPDATA)' == ''">$(HOME)/.config/VintagestoryData/Mods</ModsPath>
+      <DeployMod Condition="'$(DeployMod)' == ''">true</DeployMod>
+      <ModsPath Condition="'$(ModsPath)' == '' and '$(APPDATA)' != ''">$(APPDATA)/VintagestoryData/Mods</ModsPath>
+      <ModsPath Condition="'$(ModsPath)' == ''">$([MSBuild]::ValueOrDefault('$(XDG_CONFIG_HOME)', '$(HOME)/.config'))/VintagestoryData/Mods</ModsPath>
       <DllPath>$(OutputPath)Tungsten.dll</DllPath>
     </PropertyGroup>
-    
+
     <ItemGroup>
       <ModFiles Include="$(DllPath)" />
       <ModFiles Include="modinfo.json" />
       <ModFiles Include="modicon.png" />
+      <NativeFiles Include="native/**/*" Exclude="native/**/*.pdb;native/**/*.lib" />
     </ItemGroup>
-    
-    <RemoveDir Directories="bin\temp" />
-    <MakeDir Directories="bin\temp" />
-    <Copy SourceFiles="@(ModFiles)" DestinationFolder="bin\temp\" />
-    
-    <ZipDirectory SourceDirectory="bin\temp\" DestinationFile="bin\$(ModName).zip" Overwrite="true" />
-    
-    <MakeDir Directories="$(ModsPath)" Condition="!Exists('$(ModsPath)')" />
-    <Copy SourceFiles="bin\$(ModName).zip" DestinationFolder="$(ModsPath)" />
-    
-    <RemoveDir Directories="bin\temp" />
-    
-    <Message Text="Mod obfuscated, packaged and installed: $(ModsPath)\$(ModName).zip" Importance="high" />
+
+    <RemoveDir Directories="bin/temp" />
+    <MakeDir Directories="bin/temp" />
+    <Copy SourceFiles="@(ModFiles)" DestinationFolder="bin/temp/" />
+    <Copy SourceFiles="@(NativeFiles)" DestinationFolder="bin/temp/native/%(RecursiveDir)" />
+
+    <ZipDirectory SourceDirectory="bin/temp/" DestinationFile="bin/$(ModName).zip" Overwrite="true" />
+    <RemoveDir Directories="bin/temp" />
+
+    <ItemGroup Condition="'$(DeployMod)' == 'true'">
+      <OldModZips Include="$(ModsPath)/$(ModName).zip;$(ModsPath)/$(ModName)-*.zip" />
+    </ItemGroup>
+    <Delete Files="@(OldModZips)" Condition="'$(DeployMod)' == 'true'" />
+    <MakeDir Directories="$(ModsPath)" Condition="'$(DeployMod)' == 'true' and !Exists('$(ModsPath)')" />
+    <Copy SourceFiles="bin/$(ModName).zip" DestinationFolder="$(ModsPath)" Condition="'$(DeployMod)' == 'true'" />
+
+    <Message Text="Mod packaged: bin/$(ModName).zip" Importance="high" Condition="'$(DeployMod)' != 'true'" />
+    <Message Text="Mod packaged and installed: $(ModsPath)/$(ModName).zip" Importance="high" Condition="'$(DeployMod)' == 'true'" />
   </Target>
 </Project>

@@ -64,7 +64,7 @@ if [[ -z "$VINTAGE_STORY_DIR" ]]; then
     exit 1
 fi
 
-for cmd in dotnet zip; do
+for cmd in dotnet; do
     if ! command -v "$cmd" >/dev/null 2>&1; then
         echo "Error: $cmd not found"
         exit 1
@@ -78,36 +78,20 @@ echo "Building Tungsten..."
 cd "$SCRIPT_DIR"
 rm -rf bin
 
-dotnet build Tungsten.csproj -c Release -v quiet /p:RestoreSources= /p:RestoreIgnoreFailedSources=true 2>&1 \
+dotnet build Tungsten.csproj -c Release -v quiet -p:DeployMod=false /p:RestoreSources= /p:RestoreIgnoreFailedSources=true 2>&1 \
     | grep -iE 'warning|error' || true
 
 MOD_VERSION="$(grep -oP '"version"\s*:\s*"\K[^"]+' modinfo.json)"
-TFM="$(grep -oP '<TargetFramework>\K[^<]+' Tungsten.csproj)"
-RELEASE_DIR="$SCRIPT_DIR/bin/Release/${TFM}"
 ZIP_PATH="$SCRIPT_DIR/bin/Tungsten-${MOD_VERSION}.zip"
 
-for file in "$RELEASE_DIR/Tungsten.dll" modinfo.json modicon.png; do
-    if [[ ! -f "$file" ]]; then
-        echo "Error: Required file missing: $file"
-        exit 1
-    fi
-done
+# The csproj Package target builds bin/Tungsten.zip (dll, modinfo, icon, native/**)
+if [[ ! -f "$SCRIPT_DIR/bin/Tungsten.zip" ]]; then
+    echo "Error: bin/Tungsten.zip was not produced by the build"
+    exit 1
+fi
 
 echo "Creating mod package..."
-rm -f "$ZIP_PATH"
-
-(
-    cd "$SCRIPT_DIR"
-    zip -q -9 -j "$ZIP_PATH" \
-        "$RELEASE_DIR/Tungsten.dll" \
-        modinfo.json \
-        modicon.png
-
-    # Add native noise libraries (preserving directory structure)
-    if [[ -d "native" ]]; then
-        zip -q -9 -r "$ZIP_PATH" native/ -x "native/*.pdb" -x "native/*.lib"
-    fi
-)
+cp -f "$SCRIPT_DIR/bin/Tungsten.zip" "$ZIP_PATH"
 
 if [[ ! -f "$ZIP_PATH" ]]; then
     echo "Error: Package not created"
@@ -135,7 +119,7 @@ if [[ "$NO_INSTALL" == "0" ]]; then
         SERVER_MODS="$VINTAGE_STORY_DATA_ROOT/Mods"
     fi
     if [[ -d "$SERVER_MODS" ]]; then
-        rm -f "$SERVER_MODS"/Tungsten*.zip
+        rm -f "$SERVER_MODS"/Tungsten.zip "$SERVER_MODS"/Tungsten-*.zip
         echo "Installing to $SERVER_MODS..."
         cp -f "$ZIP_PATH" "$SERVER_MODS/"
         echo "Installed successfully!"
