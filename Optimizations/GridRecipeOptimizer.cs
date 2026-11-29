@@ -61,15 +61,24 @@ namespace Tungsten
                 transpiler: new HarmonyMethod(typeof(GridRecipeOptimizer), nameof(MatchesShapeLess_Transpiler)));
         }
 
-        public static void MatchesShapeLess_Prefix()
+        // __state pairs the two: if an earlier prefix (another mod's) throws, ours never runs and
+        // the finalizer must not decrement. The finalizer returns void so Harmony rethrows the
+        // original exception with its stack trace instead of throwing it again from here.
+        public static void MatchesShapeLess_Prefix(out bool __state)
         {
             depth++;
+            __state = true;
         }
 
-        public static Exception MatchesShapeLess_Finalizer(Exception __exception)
+        public static void MatchesShapeLess_Finalizer(ref bool __state)
         {
-            depth--;
-            return __exception;
+            // Cleared so a second run of the finalizers (Harmony repeats them if a later finalizer
+            // throws) cannot decrement twice
+            if (__state)
+            {
+                depth--;
+                __state = false;
+            }
         }
 
         public static IEnumerable<CodeInstruction> MatchesShapeLess_Transpiler(IEnumerable<CodeInstruction> instructions)
