@@ -10,7 +10,7 @@ namespace Tungsten
     public class PropickReadingOptimizer
     {
         private readonly ICoreServerAPI api;
-        private static readonly ThreadLocal<HashSet<int>> reusableOreBearingBlocks = new(() => new HashSet<int>());
+        private static ThreadLocal<HashSet<int>> reusableOreBearingBlocks;
         private static readonly ConditionalWeakTable<object, BearingBlocksCache> bearingBlocksCache = new ConditionalWeakTable<object, BearingBlocksCache>();
         private static readonly Dictionary<System.Type, System.Reflection.MethodInfo> bearingBlocksMethodCache = new Dictionary<System.Type, System.Reflection.MethodInfo>();
         private static readonly Lock cacheLock = new();
@@ -26,7 +26,7 @@ namespace Tungsten
             this.api = api;
 
             // v1.10.0: Register ThreadLocal instances for proper disposal
-            ThreadLocalRegistry.Register(reusableOreBearingBlocks);
+            ThreadLocalRegistry.Register(ref reusableOreBearingBlocks, () => new HashSet<int>());
         }
 
         /// <summary>

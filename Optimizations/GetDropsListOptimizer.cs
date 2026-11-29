@@ -15,9 +15,9 @@ namespace Tungsten
         private readonly ICoreServerAPI api;
         private static ICoreServerAPI staticApi;
 
-        private static readonly ThreadLocal<List<ItemStack>> reusableCollectionList = new(() => new List<ItemStack>());
+        private static ThreadLocal<List<ItemStack>> reusableCollectionList;
 
-        private static readonly ThreadLocal<List<ItemStack>> reusableItemStackList = new(() => new List<ItemStack>());
+        private static ThreadLocal<List<ItemStack>> reusableItemStackList;
         private static int disableLogGate;
         private static int patchFailureCount;
 
@@ -27,8 +27,8 @@ namespace Tungsten
             staticApi = api;
 
             // v1.10.0: Register ThreadLocal instances for proper disposal
-            ThreadLocalRegistry.Register(reusableCollectionList);
-            ThreadLocalRegistry.Register(reusableItemStackList);
+            ThreadLocalRegistry.Register(ref reusableCollectionList, () => new List<ItemStack>());
+            ThreadLocalRegistry.Register(ref reusableItemStackList, () => new List<ItemStack>());
         }
 
         /// <summary>

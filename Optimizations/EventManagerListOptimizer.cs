@@ -13,27 +13,27 @@ namespace Tungsten
     {
         private const string CircuitKey = "EventManagerListOptimization";
 
-        private static readonly ThreadLocal<List<BlockPos>> _reusableBlockPosList = new(() => new List<BlockPos>());
+        private static ThreadLocal<List<BlockPos>> reusableBlockPosList;
         private static volatile bool disabled;
         private static int disableLogGate;
         private static int patchFailureCount;
-
-        // v1.10.0: Static constructor to register ThreadLocal instances
-        static EventManagerListOptimizer()
-        {
-            ThreadLocalRegistry.Register(_reusableBlockPosList);
-        }
 
         /// <summary>
         /// Cleanup ThreadLocal registrations if initialization fails.
         /// </summary>
         public static void CleanupOnFailure()
         {
-            ThreadLocalRegistry.Unregister(_reusableBlockPosList);
+            ThreadLocalRegistry.Unregister(reusableBlockPosList);
         }
 
         public static void ApplyPatches(Harmony harmony)
         {
+            // Static state survives into the next world of the same process; start clean
+            disabled = false;
+            disableLogGate = 0;
+            patchFailureCount = 0;
+            ThreadLocalRegistry.Register(ref reusableBlockPosList, () => new List<BlockPos>());
+
             var eventManagerType = AccessTools.TypeByName("Vintagestory.Common.EventManager");
             if (eventManagerType == null)
             {
@@ -121,7 +121,7 @@ namespace Tungsten
         {
             Diagnostics.DiagEventManagerListReuse.OnReuse();
             // v1.10.0: ThreadLocalHelper uses cached config (no GetConfig() call needed)
-            var list = ThreadLocalHelper.GetAndClear(_reusableBlockPosList);
+            var list = ThreadLocalHelper.GetAndClear(reusableBlockPosList);
 
             list.AddRange(source);
             return list;
@@ -131,13 +131,13 @@ namespace Tungsten
         {
             disabled = false;
             patchFailureCount = 0;
-            ThreadLocalRegistry.Unregister(_reusableBlockPosList);
+            ThreadLocalRegistry.Unregister(reusableBlockPosList);
             
             // v1.10.3: Clear list to prevent memory leak on reload
-            if (_reusableBlockPosList.IsValueCreated)
+            if (reusableBlockPosList != null && reusableBlockPosList.IsValueCreated)
             {
-                _reusableBlockPosList.Value.Clear();
-                _reusableBlockPosList.Value.TrimExcess();
+                reusableBlockPosList.Value.Clear();
+                reusableBlockPosList.Value.TrimExcess();
             }
         }
 

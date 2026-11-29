@@ -23,12 +23,12 @@ namespace Tungsten
     public class GetEntitiesAroundOptimizer
     {
         private readonly ICoreServerAPI api;
-        private static readonly ThreadLocal<List<Entity>> reusableEntityList = new(() => new List<Entity>(200));
+        private static ThreadLocal<List<Entity>> reusableEntityList;
 
         public GetEntitiesAroundOptimizer(ICoreServerAPI api)
         {
             this.api = api;
-            ThreadLocalRegistry.Register(reusableEntityList);
+            ThreadLocalRegistry.Register(ref reusableEntityList, () => new List<Entity>(200));
         }
 
         public void CleanupOnFailure()

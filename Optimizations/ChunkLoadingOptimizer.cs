@@ -13,12 +13,12 @@ namespace Tungsten
     {
         private readonly ICoreServerAPI api;
 
-        private static readonly ThreadLocal<List<long>> reusableRequestList = new(() => new List<long>(500));
+        private static ThreadLocal<List<long>> reusableRequestList;
         public ChunkLoadingOptimizer(ICoreServerAPI api)
         {
             this.api = api;
 
-            ThreadLocalRegistry.Register(reusableRequestList);
+            ThreadLocalRegistry.Register(ref reusableRequestList, () => new List<long>(500));
         }
 
         public void CleanupOnFailure()

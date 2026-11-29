@@ -28,6 +28,20 @@ namespace Tungsten
         }
 
         /// <summary>
+        /// Create a fresh ThreadLocal from <paramref name="factory"/>, store it in the given static
+        /// field and register it. Call this every time an optimizer starts.
+        /// The game loads a mod assembly once per process and reuses it for the next world
+        /// (singleplayer: leave a world, open another), so static fields outlive
+        /// <see cref="DisposeAll"/>. Each world gets its own instance, and nothing a list held in
+        /// the previous world carries over.
+        /// </summary>
+        public static void Register<T>(ref ThreadLocal<T> threadLocal, Func<T> factory)
+        {
+            threadLocal = new ThreadLocal<T>(factory);
+            Register(threadLocal);
+        }
+
+        /// <summary>
         /// Unregister a ThreadLocal instance (for cleanup on initialization failure).
         /// </summary>
         public static void Unregister<T>(ThreadLocal<T> threadLocal)

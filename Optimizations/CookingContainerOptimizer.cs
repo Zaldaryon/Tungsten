@@ -10,14 +10,14 @@ namespace Tungsten
     public class CookingContainerOptimizer
     {
         private readonly ICoreServerAPI api;
-        private static readonly ThreadLocal<List<ItemStack>> reusableCookingStacksList = new(() => new List<ItemStack>());
+        private static ThreadLocal<List<ItemStack>> reusableCookingStacksList;
 
         public CookingContainerOptimizer(ICoreServerAPI api)
         {
             this.api = api;
 
             // v1.10.0: Register ThreadLocal instances for proper disposal
-            ThreadLocalRegistry.Register(reusableCookingStacksList);
+            ThreadLocalRegistry.Register(ref reusableCookingStacksList, () => new List<ItemStack>());
         }
 
         /// <summary>
