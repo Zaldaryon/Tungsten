@@ -49,57 +49,39 @@ public class TungstenConfig
 
     // Memory Management (v1.10.0)
 
-    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
     public bool EnableAdvancedMonitoring { get; set; } = false;
-    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
     public bool EnableCapacityTrimming { get; set; } = true;
 
-    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
     public bool EnableThreadLocalLifecycleReset { get; set; } = true;
 
-    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
     public bool EnableReusableCollectionPoolConcurrentOptimization { get; set; } = true;
 
-    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
     public bool EnableReusableCollectionPoolConstructorCacheOptimization { get; set; } = true;
 
-    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
     public bool EnableUnifiedRuntimeCircuitBreaker { get; set; } = true;
 
-    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
     public bool EnableIlSignatureManifestValidation { get; set; } = true;
 
-    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
     public bool EnableBenchmarkHarness { get; set; } = false;
 
-    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
     public string BenchmarkProfile { get; set; } = "default";
 
-    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
     public string BenchmarkVariant { get; set; } = "A";
 
-    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
     public int BenchmarkSessionDurationSeconds { get; set; } = 600;
 
-    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
     public int BenchmarkSampleIntervalMs { get; set; } = 5000;
 
-    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
     public int ObjectPoolMaxSize { get; set; } = 32;
 
-    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
     public int ObjectPoolShrinkIntervalSeconds { get; set; } = 60;
 
-    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
     public int TargetCollectionCapacity { get; set; } = 200;
 
-    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
     public int TrimCheckInterval { get; set; } = 5000;
 
-    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
     public bool EnableFrameProfiler { get; set; } = false;
 
-    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
     public int FrameProfilerSlowTickThreshold { get; set; } = 40;
 
     private static string configPath;
