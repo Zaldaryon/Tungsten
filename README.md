@@ -19,7 +19,7 @@ If you'd like to support my mods and need a server of your own, check out:
 - Keep black-box behavior equivalent to vanilla gameplay logic.
 - Fail safe: if optimization safety checks fail, fallback to vanilla-like paths.
 
-## Optimization Catalog (24)
+## Optimization Catalog (23)
 
 ### Core list reuse
 1. `EnableEntityListReuse`
@@ -48,16 +48,15 @@ If you'd like to support my mods and need a server of your own, check out:
 16. `EnablePlaceholderOptimization`
 17. `EnableWildcardFastMatchOptimization`
 
-### Entity queries and recipe LINQ (v1.3.0)
-18. `EnableGetEntitiesAroundOptimization`
-19. `EnableEntityDespawnPacketOptimization`
-20. `EnableRecipeBaseLinqOptimization`
+### Entity packets and recipe LINQ (v1.3.0)
+18. `EnableEntityDespawnPacketOptimization`
+19. `EnableRecipeBaseLinqOptimization`
 
 ### Broadcast, packets, and registry compaction (v1.3.1)
-21. `EnableBroadcastLinqOptimization`
-22. `EnableBulkEntityAttributesPacketOptimization`
-23. `EnableClassRegistryFrozenOptimization`
-24. `EnableGetPlayersAroundOptimization`
+20. `EnableBroadcastLinqOptimization`
+21. `EnableBulkEntityAttributesPacketOptimization`
+22. `EnableClassRegistryFrozenOptimization`
+23. `EnableGetPlayersAroundOptimization`
 
 ## Key Optimizations Summary
 - `PlaceholderOptimization`:
@@ -70,10 +69,6 @@ If you'd like to support my mods and need a server of your own, check out:
 - `GridRecipeOptimization`:
   - patches `RecipeBase.MatchesShapeLess` (moved from GridRecipe in 1.22)
   - eliminates 2 list allocations per shapeless recipe match
-- `GetEntitiesAroundOptimization` (v1.3.0):
-  - patches `GameMain.GetEntitiesAround`
-  - reuses intermediate `List<Entity>` via ThreadLocal with recursion guard
-  - ~300-450 calls/sec continuous on active servers
 - `EntityDespawnPacketOptimization` (v1.3.0):
   - patches `ServerPackets.GetEntityDespawnPacket`
   - single-pass loop replacing 3x LINQ Select().ToArray() chains
@@ -91,7 +86,10 @@ If you'd like to support my mods and need a server of your own, check out:
   - reduces memory waste and improves cache locality for registry lookups
 - `GetPlayersAroundOptimization` (v1.3.1):
   - patches `ServerMain.GetPlayersAround`
-  - ThreadLocal list reuse with recursion guard (same pattern as GetEntitiesAround)
+  - ThreadLocal list reuse
+
+## Removed optimizations
+- **Removed** `EnableGetEntitiesAroundOptimization` - patching `GameMain.GetEntitiesAround` made typical calls about 1.5 us slower, because a patched method is compiled without tiering or dynamic PGO, to save a few dozen bytes per call (most calls use radius 3 or less and return no entities). On a real workload it made no measurable difference to tick time or GC. An existing `EnableGetEntitiesAroundOptimization` key in `tungsten.json` is ignored and removed the next time the config is saved.
 
 ## v1.2.3 Migration Notes (from 1.2.x)
 - **Removed** `EnableSendChunksListReuse` - vanilla 1.22 uses `FastList<T>` which already implements zero-allocation clear

@@ -338,66 +338,6 @@ namespace Tungsten
             }
         }
 
-        /// <summary>
-        /// Takes the calling thread's list out of its slot and returns it empty. While it is out,
-        /// a re-entrant call on the same thread (for example from a caller-supplied predicate)
-        /// finds the slot empty and gets a fresh list, so the two calls never share one.
-        /// Pair with <see cref="ReturnAsArray{T}"/>. If the caller throws before returning the
-        /// list, nothing is corrupted: the next completed call puts a list back into the slot.
-        /// </summary>
-        public static List<T> Rent<T>(ThreadLocal<List<T>> threadLocal, out bool reused)
-        {
-            reused = false;
-            if (isDisposing)
-                return new List<T>();
-            if (!OptimizationRuntimeCircuitBreaker.ShouldRun("ThreadLocalCollectionReuseCore"))
-                return new List<T>();
-
-            try
-            {
-                var list = threadLocal.Value;
-                if (list == null)
-                    return new List<T>();
-                threadLocal.Value = null;
-                reused = true;
-                return list;
-            }
-            catch (ObjectDisposedException)
-            {
-                return new List<T>();
-            }
-        }
-
-        /// <summary>
-        /// Copies a list obtained from <see cref="Rent{T}"/> to an array, then clears it and puts it
-        /// back into the calling thread's slot if the slot is empty. A list stored back in the slot
-        /// is always empty.
-        /// </summary>
-        public static T[] ReturnAsArray<T>(ThreadLocal<List<T>> threadLocal, List<T> list)
-        {
-            T[] array = list.ToArray();
-            if (isDisposing)
-                return array;
-            if (!OptimizationRuntimeCircuitBreaker.ShouldRun("ThreadLocalCollectionReuseCore"))
-                return array;
-
-            try
-            {
-                if (threadLocal.Value == null)
-                {
-                    list.Clear();
-                    if (cachedEnableTrimming)
-                        MaybeTrimCapacity(list);
-                    threadLocal.Value = list;
-                }
-            }
-            catch (ObjectDisposedException)
-            {
-                // ThreadLocal disposed during shutdown - the caller still gets its array
-            }
-            return array;
-        }
-
         public static List<T> GetAndClearWithPeak<T>(ThreadLocal<List<T>> threadLocal, ref int peakCount)
         {
             if (isDisposing)

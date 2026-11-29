@@ -392,23 +392,6 @@ namespace Tungsten
                 }
             }
 
-            // v1.3.0: New optimizations
-            GetEntitiesAroundOptimizer getEntitiesAroundOptimizer = null;
-            if (config.EnableGetEntitiesAroundOptimization)
-            {
-                try
-                {
-                    getEntitiesAroundOptimizer = new GetEntitiesAroundOptimizer(api);
-                    getEntitiesAroundOptimizer.ApplyPatches(harmony);
-                }
-                catch (Exception ex)
-                {
-                    getEntitiesAroundOptimizer?.CleanupOnFailure();
-                    getEntitiesAroundOptimizer = null;
-                    Api.Logger.Error("[Tungsten] [GetEntitiesAroundOptimization] " + ex.Message);
-                }
-            }
-
             if (config.EnableEntityDespawnPacketOptimization)
             {
                 try
@@ -553,7 +536,6 @@ namespace Tungsten
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagServerMainLinq());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagPlaceholder());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagWildcardFastMatch());
-            Diagnostics.DiagRegistry.Register(new Diagnostics.DiagGetEntitiesAround());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagEntityDespawnPacket());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagRecipeBaseLinq());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagBroadcastLinq());
@@ -688,10 +670,6 @@ namespace Tungsten
                     .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff), api.ChatCommands.Parsers.OptionalInt("thresholdMs"))
                     .HandleWith(args => tungstenCommand.Execute(args))
                 .EndSubCommand()
-                .BeginSubCommand("getentitiesaroundoptimization")
-                    .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
-                    .HandleWith(args => tungstenCommand.Execute(args))
-                .EndSubCommand()
                 .BeginSubCommand("entitydespawnpacketoptimization")
                     .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
                     .HandleWith(args => tungstenCommand.Execute(args))
@@ -757,7 +735,6 @@ namespace Tungsten
             if (config.EnableServerMainLinqOptimization) enabled++; else disabled.Add("ServerMainLinqOptimization");
             if (config.EnablePlaceholderOptimization) enabled++; else disabled.Add("PlaceholderOptimization");
             if (config.EnableWildcardFastMatchOptimization) enabled++; else disabled.Add("WildcardFastMatchOptimization");
-            if (config.EnableGetEntitiesAroundOptimization) enabled++; else disabled.Add("GetEntitiesAroundOptimization");
             if (config.EnableEntityDespawnPacketOptimization) enabled++; else disabled.Add("EntityDespawnPacketOptimization");
             if (config.EnableRecipeBaseLinqOptimization) enabled++; else disabled.Add("RecipeBaseLinqOptimization");
             if (config.EnableBroadcastLinqOptimization) enabled++; else disabled.Add("BroadcastLinqOptimization");
@@ -767,7 +744,7 @@ namespace Tungsten
             if (config.EnableGenTerraZeroAllocOptimization) enabled++; else disabled.Add("GenTerraZeroAllocOptimization");
             if (config.EnableGenTerraBitArrayOptimization) enabled++; else disabled.Add("GenTerraBitArrayOptimization");
 
-            string msg = $"[Tungsten] Initialized ({enabled}/26 optimizations enabled)";
+            string msg = $"[Tungsten] Initialized ({enabled}/25 optimizations enabled)";
             if (disabled.Count > 0) msg += $" - Disabled: {string.Join(", ", disabled)}";
             Api.Logger.Notification(msg);
         }
@@ -1020,7 +997,6 @@ namespace Tungsten
                 restartRequired |= oldConfig.EnableServerMainLinqOptimization != config.EnableServerMainLinqOptimization;
                 restartRequired |= oldConfig.EnablePlaceholderOptimization != config.EnablePlaceholderOptimization;
                 restartRequired |= oldConfig.EnableWildcardFastMatchOptimization != config.EnableWildcardFastMatchOptimization;
-                restartRequired |= oldConfig.EnableGetEntitiesAroundOptimization != config.EnableGetEntitiesAroundOptimization;
                 restartRequired |= oldConfig.EnableEntityDespawnPacketOptimization != config.EnableEntityDespawnPacketOptimization;
                 restartRequired |= oldConfig.EnableRecipeBaseLinqOptimization != config.EnableRecipeBaseLinqOptimization;
                 restartRequired |= oldConfig.EnableThreadLocalLifecycleReset != config.EnableThreadLocalLifecycleReset;

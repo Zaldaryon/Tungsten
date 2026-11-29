@@ -131,20 +131,6 @@ namespace Tungsten
                 }
             ),
             new SignatureRule(
-                "GetEntitiesAroundOptimization.GetEntitiesAround",
-                "EnableGetEntitiesAroundOptimization",
-                "GetEntitiesAroundOptimization",
-                "Vintagestory.Common.GameMain",
-                "GetEntitiesAround",
-                new[] { "Vec3d", "System.Single", "System.Single", "ActionConsumable" },
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["1.22.0"] = "ebd01502a9cea4f01f3c8bf677db6e1e49267bf869e034a068d4be7c24a3d02c",
-                    ["1.22.1"] = "7190524459f36a8d8b8fc4a457a524e511eee5a7cb9bc5a2641fe09b9decb53d",
-                    ["1.22.2"] = "81b39ece1447fef29b13fe10b63c5e3714ef04ac59d0a4db6b29095d2aaba104",
-                }
-            ),
-            new SignatureRule(
                 "EntityDespawnPacketOptimization.GetEntityDespawnPacket",
                 "EnableEntityDespawnPacketOptimization",
                 "EntityDespawnPacketOptimization",
