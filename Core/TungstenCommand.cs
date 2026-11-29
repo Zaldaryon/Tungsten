@@ -46,6 +46,8 @@ namespace Tungsten
                 ["benchmarkharness"] = (c, v) => c.EnableBenchmarkHarness = v,
                 ["genterrazeroallocoptimization"] = (c, v) => c.EnableGenTerraZeroAllocOptimization = v,
                 ["genterrabitarrayoptimization"] = (c, v) => c.EnableGenTerraBitArrayOptimization = v,
+                ["genterranativenoiseoptimization"] = (c, v) => c.EnableGenTerraNativeNoiseOptimization = v,
+                ["capacitytrimming"] = (c, v) => c.EnableCapacityTrimming = v,
                 ["depositgeneratoroptimization"] = (c, v) => c.EnablePropickReadingOptimization = v
             };
 
@@ -266,6 +268,7 @@ namespace Tungsten
             config.EnableGetPlayersAroundOptimization = enable;
             config.EnableGenTerraZeroAllocOptimization = enable;
             config.EnableGenTerraBitArrayOptimization = enable;
+            config.EnableGenTerraNativeNoiseOptimization = enable;
 
             mod.Api.StoreModConfig(config, "tungsten.json");
 
@@ -292,6 +295,21 @@ namespace Tungsten
 
                 return TextCommandResult.Success(
                     $"Optimization '{opt}' set to {(enable ? "ON" : "OFF")}.\n" +
+                    "Applied immediately (no restart required).");
+            }
+
+            if (opt == "capacitytrimming")
+            {
+                setter(config, enable);
+                mod.Api.StoreModConfig(config, "tungsten.json");
+                ThreadLocalHelper.UpdateConfig(
+                    config.TargetCollectionCapacity,
+                    config.TrimCheckInterval,
+                    config.EnableCapacityTrimming,
+                    config.EnableThreadLocalLifecycleReset);
+
+                return TextCommandResult.Success(
+                    $"Setting '{opt}' set to {(enable ? "ON" : "OFF")}.\n" +
                     "Applied immediately (no restart required).");
             }
 
@@ -337,6 +355,9 @@ namespace Tungsten
             status.Append("bulkentityattributespacketoptimization: ").Append(config.EnableBulkEntityAttributesPacketOptimization ? "ON" : "OFF").AppendLine();
             status.Append("classregistryfrozenoptimization: ").Append(config.EnableClassRegistryFrozenOptimization ? "ON" : "OFF").Append(" | ");
             status.Append("getplayersaroundoptimization: ").Append(config.EnableGetPlayersAroundOptimization ? "ON" : "OFF").AppendLine();
+            status.Append("genterrazeroallocoptimization: ").Append(config.EnableGenTerraZeroAllocOptimization ? "ON" : "OFF").Append(" | ");
+            status.Append("genterrabitarrayoptimization: ").Append(config.EnableGenTerraBitArrayOptimization ? "ON" : "OFF").Append(" | ");
+            status.Append("genterranativenoiseoptimization: ").Append(config.EnableGenTerraNativeNoiseOptimization ? "ON" : "OFF").AppendLine();
             status.AppendLine();
 
             status.Append("Memory: AdvancedMonitoring=").Append(config.EnableAdvancedMonitoring ? "ON" : "OFF").Append(", ");
