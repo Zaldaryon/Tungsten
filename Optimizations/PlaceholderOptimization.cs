@@ -61,6 +61,34 @@ public static class PlaceholderOptimization
 
         try
         {
+            if (input == null || searchReplace == null)
+                return true;
+
+            foreach (var entry in searchReplace)
+            {
+                if (entry.Key == null || entry.Value == null
+                    || entry.Key.AsSpan().ContainsAny(@"\.^$|?*+()[]{}".AsSpan())
+                    || entry.Value.AsSpan().ContainsAny('{', '}', '$'))
+                    return true;
+            }
+
+            // Replacing an inner placeholder can create a match for a later key.
+            bool insidePlaceholder = false;
+            foreach (char character in input)
+            {
+                if (character == '{')
+                {
+                    if (insidePlaceholder)
+                        return true;
+
+                    insidePlaceholder = true;
+                }
+                else if (character == '}')
+                {
+                    insidePlaceholder = false;
+                }
+            }
+
             TungstenProfiler.Mark("tungsten-placeholder");
             Diagnostics.DiagPlaceholder.OnIntercept();
             string optimized = FillPlaceHolderOptimized(input, searchReplace);
