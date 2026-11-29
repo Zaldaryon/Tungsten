@@ -33,7 +33,6 @@ public class TungstenConfig
     public bool EnableBroadcastLinqOptimization { get; set; } = true;
     public bool EnableBulkEntityAttributesPacketOptimization { get; set; } = true;
     public bool EnableClassRegistryFrozenOptimization { get; set; } = true;
-    public bool EnableGetPlayersAroundOptimization { get; set; } = true;
 
     // WorldGen optimizations (v1.4.0)
     public bool EnableGenTerraZeroAllocOptimization { get; set; } = true;

@@ -19,7 +19,7 @@ If you'd like to support my mods and need a server of your own, check out:
 - Keep black-box behavior equivalent to vanilla gameplay logic.
 - Fail safe: if optimization safety checks fail, fallback to vanilla-like paths.
 
-## Optimization Catalog (23)
+## Optimization Catalog (22)
 
 ### Core list reuse
 1. `EnableEntityListReuse`
@@ -56,7 +56,6 @@ If you'd like to support my mods and need a server of your own, check out:
 20. `EnableBroadcastLinqOptimization`
 21. `EnableBulkEntityAttributesPacketOptimization`
 22. `EnableClassRegistryFrozenOptimization`
-23. `EnableGetPlayersAroundOptimization`
 
 ## Key Optimizations Summary
 - `PlaceholderOptimization`:
@@ -84,11 +83,9 @@ If you'd like to support my mods and need a server of your own, check out:
 - `ClassRegistryFrozenOptimization` (v1.3.1):
   - compacts 19 ClassRegistry dictionaries via `TrimExcess()` after mod loading
   - reduces memory waste and improves cache locality for registry lookups
-- `GetPlayersAroundOptimization` (v1.3.1):
-  - patches `ServerMain.GetPlayersAround`
-  - ThreadLocal list reuse
 
 ## Removed optimizations
+- **Removed** `EnableGetPlayersAroundOptimization` - the patch was slower than vanilla (about 410 ns and 360 B per call against 240 ns and 168 B, because it enumerated the client dictionary through the non-generic `IDictionary`), returned wrong players when a `matches` callback queried again, and ran the callback again after an exception. Vanilla only calls the method from `AiTaskBellAlarm`, and a real workload made no calls at all. An existing key in `tungsten.json` is ignored and removed the next time the config is saved.
 - **Removed** `EnableGetEntitiesAroundOptimization` - patching `GameMain.GetEntitiesAround` made typical calls about 1.5 us slower, because a patched method is compiled without tiering or dynamic PGO, to save a few dozen bytes per call (most calls use radius 3 or less and return no entities). On a real workload it made no measurable difference to tick time or GC. An existing `EnableGetEntitiesAroundOptimization` key in `tungsten.json` is ignored and removed the next time the config is saved.
 
 ## v1.2.3 Migration Notes (from 1.2.x)
