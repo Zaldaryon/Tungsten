@@ -10,14 +10,14 @@ namespace Tungsten
     public class ContainerOptimizer
     {
         private readonly ICoreServerAPI api;
-        private static readonly ThreadLocal<List<ItemStack>> reusableNonEmptyList = new(() => new List<ItemStack>());
+        private static ThreadLocal<List<ItemStack>> reusableNonEmptyList;
 
         public ContainerOptimizer(ICoreServerAPI api)
         {
             this.api = api;
 
             // v1.10.0: Register ThreadLocal instances for proper disposal
-            ThreadLocalRegistry.Register(reusableNonEmptyList);
+            ThreadLocalRegistry.Register(ref reusableNonEmptyList, () => new List<ItemStack>());
         }
 
         /// <summary>

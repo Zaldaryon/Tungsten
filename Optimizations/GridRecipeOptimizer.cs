@@ -21,16 +21,16 @@ namespace Tungsten
     public class GridRecipeOptimizer
     {
         private readonly ICoreServerAPI api;
-        private static readonly ThreadLocal<List<ItemStack>> reusableItemStackList = new(() => new List<ItemStack>());
-        private static readonly ThreadLocal<List<(ItemStack, IRecipeIngredient)>> reusableTupleList = new(() => new List<(ItemStack, IRecipeIngredient)>());
+        private static ThreadLocal<List<ItemStack>> reusableItemStackList;
+        private static ThreadLocal<List<(ItemStack, IRecipeIngredient)>> reusableTupleList;
 
         [ThreadStatic] private static int depth;
 
         public GridRecipeOptimizer(ICoreServerAPI api)
         {
             this.api = api;
-            ThreadLocalRegistry.Register(reusableItemStackList);
-            ThreadLocalRegistry.Register(reusableTupleList);
+            ThreadLocalRegistry.Register(ref reusableItemStackList, () => new List<ItemStack>());
+            ThreadLocalRegistry.Register(ref reusableTupleList, () => new List<(ItemStack, IRecipeIngredient)>());
         }
 
         public void CleanupOnFailure()

@@ -22,6 +22,10 @@ public class SendPlayerEntityDeathsOptimizer
     {
         this.api = api;
         staticApi = api;
+
+        // Static state survives into the next world of the same process; start clean
+        disabled = false;
+        disableLogGate = 0;
     }
 
     /// <summary>

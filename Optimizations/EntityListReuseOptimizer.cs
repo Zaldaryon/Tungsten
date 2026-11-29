@@ -15,12 +15,12 @@ public class EntityListReuseOptimizer
 {
     private readonly ICoreServerAPI api;
 
-    private static readonly ThreadLocal<List<KeyValuePair<Entity, EntityDespawnData>>> reusableDespawnList = new(() => new List<KeyValuePair<Entity, EntityDespawnData>>());
+    private static ThreadLocal<List<KeyValuePair<Entity, EntityDespawnData>>> reusableDespawnList;
     private static bool tickEntitiesPatched;
 
-    private static readonly ThreadLocal<List<long>> reusableEntityIdList = new(() => new List<long>());
-    private static readonly ThreadLocal<List<int>> reusableDespawnReasonList = new(() => new List<int>());
-    private static readonly ThreadLocal<List<int>> reusableDamageSourceList = new(() => new List<int>());
+    private static ThreadLocal<List<long>> reusableEntityIdList;
+    private static ThreadLocal<List<int>> reusableDespawnReasonList;
+    private static ThreadLocal<List<int>> reusableDamageSourceList;
     private static int despawnListPeak;
     private static int entityIdListPeak;
     private static int despawnReasonListPeak;
@@ -29,12 +29,13 @@ public class EntityListReuseOptimizer
     public EntityListReuseOptimizer(ICoreServerAPI api)
     {
         this.api = api;
+        tickEntitiesPatched = false;
 
         // Register ThreadLocal instances for proper disposal (v1.10.0)
-        ThreadLocalRegistry.Register(reusableDespawnList);
-        ThreadLocalRegistry.Register(reusableEntityIdList);
-        ThreadLocalRegistry.Register(reusableDespawnReasonList);
-        ThreadLocalRegistry.Register(reusableDamageSourceList);
+        ThreadLocalRegistry.Register(ref reusableDespawnList, () => new List<KeyValuePair<Entity, EntityDespawnData>>());
+        ThreadLocalRegistry.Register(ref reusableEntityIdList, () => new List<long>());
+        ThreadLocalRegistry.Register(ref reusableDespawnReasonList, () => new List<int>());
+        ThreadLocalRegistry.Register(ref reusableDamageSourceList, () => new List<int>());
     }
 
     /// <summary>

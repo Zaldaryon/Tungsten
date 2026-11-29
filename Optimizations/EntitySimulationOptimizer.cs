@@ -12,14 +12,14 @@ namespace Tungsten
     {
         private readonly ICoreServerAPI api;
 
-        private static readonly ThreadLocal<object> reusableDespawnList = new(() => null);
+        private static ThreadLocal<object> reusableDespawnList;
 
         public EntitySimulationOptimizer(ICoreServerAPI api)
         {
             this.api = api;
 
             // v1.10.0: Register ThreadLocal instances for proper disposal
-            ThreadLocalRegistry.Register(reusableDespawnList);
+            ThreadLocalRegistry.Register(ref reusableDespawnList, () => null);
         }
 
         /// <summary>

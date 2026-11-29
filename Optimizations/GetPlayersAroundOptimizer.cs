@@ -26,7 +26,7 @@ public static class GetPlayersAroundOptimizer
     private static volatile bool disabled;
     private static int disableLogGate;
 
-    private static readonly ThreadLocal<List<IPlayer>> reusableList = new(() => new List<IPlayer>());
+    private static ThreadLocal<List<IPlayer>> reusableList;
 
     // Compiled delegates for ConnectedClient access
     private static System.Func<object, object> getClients;
@@ -37,7 +37,7 @@ public static class GetPlayersAroundOptimizer
     public static void Initialize(ICoreServerAPI serverApi, Harmony harmony)
     {
         api = serverApi;
-        ThreadLocalRegistry.Register(reusableList);
+        ThreadLocalRegistry.Register(ref reusableList, () => new List<IPlayer>());
 
         var serverMainType = AccessTools.TypeByName("Vintagestory.Server.ServerMain");
         var connectedClientType = AccessTools.TypeByName("Vintagestory.Server.ConnectedClient");

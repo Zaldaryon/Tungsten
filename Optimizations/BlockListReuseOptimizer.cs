@@ -19,18 +19,18 @@ public class BlockListReuseOptimizer
 {
     private readonly ICoreServerAPI api;
 
-    private static readonly ThreadLocal<List<BlockPos>> reusableModifiedBlocksList = new(() => new List<BlockPos>());
-    private static readonly ThreadLocal<List<BlockPos>> reusableModifiedBlocksNoRelightList = new(() => new List<BlockPos>());
-    private static readonly ThreadLocal<List<BlockPos>> reusableModifiedDecorsList = new(() => new List<BlockPos>());
+    private static ThreadLocal<List<BlockPos>> reusableModifiedBlocksList;
+    private static ThreadLocal<List<BlockPos>> reusableModifiedBlocksNoRelightList;
+    private static ThreadLocal<List<BlockPos>> reusableModifiedDecorsList;
 
     public BlockListReuseOptimizer(ICoreServerAPI api)
     {
         this.api = api;
 
         // Register ThreadLocal instances for proper disposal (v1.10.0)
-        ThreadLocalRegistry.Register(reusableModifiedBlocksList);
-        ThreadLocalRegistry.Register(reusableModifiedBlocksNoRelightList);
-        ThreadLocalRegistry.Register(reusableModifiedDecorsList);
+        ThreadLocalRegistry.Register(ref reusableModifiedBlocksList, () => new List<BlockPos>());
+        ThreadLocalRegistry.Register(ref reusableModifiedBlocksNoRelightList, () => new List<BlockPos>());
+        ThreadLocalRegistry.Register(ref reusableModifiedDecorsList, () => new List<BlockPos>());
     }
 
     /// <summary>

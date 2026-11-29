@@ -12,40 +12,40 @@ namespace Tungsten
     {
         private readonly ICoreServerAPI api;
 
-        private static readonly ThreadLocal<object> reusableList1 = new(() => null);
-        private static readonly ThreadLocal<object> reusableList2 = new(() => null);
-        private static readonly ThreadLocal<object> reusableList3 = new(() => null);
-        private static readonly ThreadLocal<object> reusableList4 = new(() => null);
+        private static ThreadLocal<object> reusableList1;
+        private static ThreadLocal<object> reusableList2;
+        private static ThreadLocal<object> reusableList3;
+        private static ThreadLocal<object> reusableList4;
 
-        private static readonly ThreadLocal<object> reusableMapRegionList = new(() => null);
-        private static readonly ThreadLocal<object> reusableMapRegionDbList = new(() => null);
+        private static ThreadLocal<object> reusableMapRegionList;
+        private static ThreadLocal<object> reusableMapRegionDbList;
 
-        private static readonly ThreadLocal<object> reusableUnloadChunkList = new(() => null);
-        private static readonly ThreadLocal<object> reusableUnloadMapChunkList = new(() => null);
+        private static ThreadLocal<object> reusableUnloadChunkList;
+        private static ThreadLocal<object> reusableUnloadMapChunkList;
 
-        private static readonly ThreadLocal<object> reusableSendUnloadedList1 = new(() => null);
-        private static readonly ThreadLocal<object> reusableSendUnloadedList2 = new(() => null);
+        private static ThreadLocal<object> reusableSendUnloadedList1;
+        private static ThreadLocal<object> reusableSendUnloadedList2;
 
-        private static readonly ThreadLocal<object> reusableOutOfRangeList = new(() => null);
-        private static readonly ThreadLocal<object> reusableOutOfRangeHashSet = new(() => null);
+        private static ThreadLocal<object> reusableOutOfRangeList;
+        private static ThreadLocal<object> reusableOutOfRangeHashSet;
 
         public ChunkUnloadingOptimizer(ICoreServerAPI api)
         {
             this.api = api;
 
             // v1.10.0: Register ThreadLocal instances for proper disposal
-            ThreadLocalRegistry.Register(reusableList1);
-            ThreadLocalRegistry.Register(reusableList2);
-            ThreadLocalRegistry.Register(reusableList3);
-            ThreadLocalRegistry.Register(reusableList4);
-            ThreadLocalRegistry.Register(reusableMapRegionList);
-            ThreadLocalRegistry.Register(reusableMapRegionDbList);
-            ThreadLocalRegistry.Register(reusableUnloadChunkList);
-            ThreadLocalRegistry.Register(reusableUnloadMapChunkList);
-            ThreadLocalRegistry.Register(reusableSendUnloadedList1);
-            ThreadLocalRegistry.Register(reusableSendUnloadedList2);
-            ThreadLocalRegistry.Register(reusableOutOfRangeList);
-            ThreadLocalRegistry.Register(reusableOutOfRangeHashSet);
+            ThreadLocalRegistry.Register(ref reusableList1, () => null);
+            ThreadLocalRegistry.Register(ref reusableList2, () => null);
+            ThreadLocalRegistry.Register(ref reusableList3, () => null);
+            ThreadLocalRegistry.Register(ref reusableList4, () => null);
+            ThreadLocalRegistry.Register(ref reusableMapRegionList, () => null);
+            ThreadLocalRegistry.Register(ref reusableMapRegionDbList, () => null);
+            ThreadLocalRegistry.Register(ref reusableUnloadChunkList, () => null);
+            ThreadLocalRegistry.Register(ref reusableUnloadMapChunkList, () => null);
+            ThreadLocalRegistry.Register(ref reusableSendUnloadedList1, () => null);
+            ThreadLocalRegistry.Register(ref reusableSendUnloadedList2, () => null);
+            ThreadLocalRegistry.Register(ref reusableOutOfRangeList, () => null);
+            ThreadLocalRegistry.Register(ref reusableOutOfRangeHashSet, () => null);
         }
 
         /// <summary>
