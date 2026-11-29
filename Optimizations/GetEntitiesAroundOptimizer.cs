@@ -14,6 +14,11 @@ namespace Tungsten
     /// Eliminates the per-call List&lt;Entity&gt; allocation in GameMain.GetEntitiesAround.
     /// The intermediate list is reused via ThreadLocal; the .ToArray() remains (callers hold array references).
     /// ~300-450 calls/sec continuous on a 10-player server.
+    ///
+    /// Safety: the caller's matches predicate runs while the list is being filled and may call
+    /// GetEntitiesAround again on the same thread. The list is taken out of its slot for the whole
+    /// call and only put back after ToArray, so a nested call finds the slot empty and allocates its
+    /// own list, exactly like vanilla. No list is shared between calls that overlap.
     /// </summary>
     public class GetEntitiesAroundOptimizer
     {
@@ -53,60 +58,60 @@ namespace Tungsten
 
         public static IEnumerable<CodeInstruction> GetEntitiesAround_Transpiler(IEnumerable<CodeInstruction> instructions)
         {
-            var codes = new List<CodeInstruction>(instructions);
-            var getReusableList = AccessTools.Method(typeof(GetEntitiesAroundOptimizer), nameof(GetReusableEntityList));
-            int replaced = 0;
+            var original = new List<CodeInstruction>(instructions);
+            var codes = new List<CodeInstruction>(original);
+            var rentList = AccessTools.Method(typeof(GetEntitiesAroundOptimizer), nameof(RentEntityList));
+            var returnAsArray = AccessTools.Method(typeof(GetEntitiesAroundOptimizer), nameof(ReturnEntityListAsArray));
+            var toArray = AccessTools.Method(typeof(List<Entity>), nameof(List<Entity>.ToArray));
+            int rented = 0;
+            int returned = 0;
 
             for (int i = 0; i < codes.Count; i++)
             {
                 if (codes[i].opcode == OpCodes.Newobj && codes[i].operand is System.Reflection.ConstructorInfo ctor &&
-                    ctor.DeclaringType != null &&
-                    ctor.DeclaringType.IsGenericType &&
-                    ctor.DeclaringType.GetGenericTypeDefinition() == typeof(List<>) &&
-                    ctor.DeclaringType.GetGenericArguments()[0] == typeof(Entity) &&
+                    ctor.DeclaringType == typeof(List<Entity>) &&
                     ctor.GetParameters().Length == 0)
                 {
-                    codes[i] = new CodeInstruction(OpCodes.Call, getReusableList)
+                    codes[i] = new CodeInstruction(OpCodes.Call, rentList)
                     {
                         labels = codes[i].labels,
                         blocks = codes[i].blocks
                     };
-                    replaced++;
-                    break;
+                    rented++;
+                }
+                else if (codes[i].opcode == OpCodes.Callvirt && Equals(codes[i].operand, toArray))
+                {
+                    codes[i] = new CodeInstruction(OpCodes.Call, returnAsArray)
+                    {
+                        labels = codes[i].labels,
+                        blocks = codes[i].blocks
+                    };
+                    returned++;
                 }
             }
 
-            if (replaced != 1)
-                TungstenMod.Instance?.Api?.Logger?.Warning($"[Tungsten] [GetEntitiesAroundOptimization] Expected 1 replacement, found {replaced}");
+            if (rented != 1 || returned != 1)
+            {
+                TungstenMod.Instance?.Api?.Logger?.Warning($"[Tungsten] [GetEntitiesAroundOptimization] Expected 1 list allocation and 1 ToArray, found {rented} and {returned}. Leaving vanilla code unchanged.");
+                return original;
+            }
 
-            foreach (var code in codes)
-                yield return code;
+            return codes;
         }
 
-        [ThreadStatic] private static int depth;
-
-        public static List<Entity> GetReusableEntityList()
+        public static List<Entity> RentEntityList()
         {
-            if (depth > 0)
-            {
-                Diagnostics.DiagGetEntitiesAround.OnRecursionFallback();
-                return new List<Entity>();
-            }
-
-            depth++;
-            try
-            {
+            var list = ThreadLocalHelper.Rent(reusableEntityList, out bool reused);
+            if (reused)
                 Diagnostics.DiagGetEntitiesAround.OnReuse();
-                return ThreadLocalHelper.GetAndClear(reusableEntityList);
-            }
-            catch
-            {
-                return new List<Entity>();
-            }
-            finally
-            {
-                depth--;
-            }
+            else
+                Diagnostics.DiagGetEntitiesAround.OnRecursionFallback();
+            return list;
+        }
+
+        public static Entity[] ReturnEntityListAsArray(List<Entity> list)
+        {
+            return ThreadLocalHelper.ReturnAsArray(reusableEntityList, list);
         }
     }
 }
