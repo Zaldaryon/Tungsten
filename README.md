@@ -128,6 +128,7 @@ If you'd like to support my mods and need a server of your own, check out:
 - Runtime/process toggles that apply immediately:
   - `EnableAdvancedMonitoring`
   - `EnableUnifiedRuntimeCircuitBreaker`
+  - `EnableCapacityTrimming` (also `/tungsten capacitytrimming on|off`)
   - `EnableBenchmarkHarness`
   - `EnableFrameProfiler`
 
@@ -159,6 +160,7 @@ If you'd like to support my mods and need a server of your own, check out:
 - `/tungsten` shows optimization status + runtime health.
 - `/tungsten all on|off` toggles all optimization flags (restart required).
 - `/tungsten <optimization> on|off` toggles one optimization flag.
+- `/tungsten capacitytrimming on|off` toggles capacity trimming of reused collections (applied immediately).
 - `/tungsten reload` reloads config and applies runtime-safe settings.
 - `/tungsten stats [on|off]` shows/toggles advanced monitoring.
 - `/tungsten health` shows multi-mod patch conflicts and event handler counts.

@@ -714,6 +714,15 @@ namespace Tungsten
                     .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
                     .HandleWith(args => tungstenCommand.Execute(args))
                 .EndSubCommand()
+                .BeginSubCommand("genterranativenoiseoptimization")
+                    .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
+                    .HandleWith(args => tungstenCommand.Execute(args))
+                .EndSubCommand()
+                .BeginSubCommand("capacitytrimming")
+                    .WithDescription("Trim oversized reusable collections (applied immediately)")
+                    .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
+                    .HandleWith(args => tungstenCommand.Execute(args))
+                .EndSubCommand()
                 .HandleWith(args => tungstenCommand.Execute(args));
             int enabled = 0;
             var disabled = new System.Collections.Generic.List<string>();
@@ -743,8 +752,9 @@ namespace Tungsten
             if (config.EnableGetPlayersAroundOptimization) enabled++; else disabled.Add("GetPlayersAroundOptimization");
             if (config.EnableGenTerraZeroAllocOptimization) enabled++; else disabled.Add("GenTerraZeroAllocOptimization");
             if (config.EnableGenTerraBitArrayOptimization) enabled++; else disabled.Add("GenTerraBitArrayOptimization");
+            if (config.EnableGenTerraNativeNoiseOptimization) enabled++; else disabled.Add("GenTerraNativeNoiseOptimization");
 
-            string msg = $"[Tungsten] Initialized ({enabled}/25 optimizations enabled)";
+            string msg = $"[Tungsten] Initialized ({enabled}/26 optimizations enabled)";
             if (disabled.Count > 0) msg += $" - Disabled: {string.Join(", ", disabled)}";
             Api.Logger.Notification(msg);
         }
@@ -1003,6 +1013,13 @@ namespace Tungsten
                 restartRequired |= oldConfig.EnableReusableCollectionPoolConcurrentOptimization != config.EnableReusableCollectionPoolConcurrentOptimization;
                 restartRequired |= oldConfig.EnableReusableCollectionPoolConstructorCacheOptimization != config.EnableReusableCollectionPoolConstructorCacheOptimization;
                 restartRequired |= oldConfig.EnableIlSignatureManifestValidation != config.EnableIlSignatureManifestValidation;
+                restartRequired |= oldConfig.EnableGenTerraZeroAllocOptimization != config.EnableGenTerraZeroAllocOptimization;
+                restartRequired |= oldConfig.EnableGenTerraBitArrayOptimization != config.EnableGenTerraBitArrayOptimization;
+                restartRequired |= oldConfig.EnableGenTerraNativeNoiseOptimization != config.EnableGenTerraNativeNoiseOptimization;
+                restartRequired |= oldConfig.EnableBroadcastLinqOptimization != config.EnableBroadcastLinqOptimization;
+                restartRequired |= oldConfig.EnableBulkEntityAttributesPacketOptimization != config.EnableBulkEntityAttributesPacketOptimization;
+                restartRequired |= oldConfig.EnableClassRegistryFrozenOptimization != config.EnableClassRegistryFrozenOptimization;
+                restartRequired |= oldConfig.EnableGetPlayersAroundOptimization != config.EnableGetPlayersAroundOptimization;
 
                 if (restartRequired)
                 {
