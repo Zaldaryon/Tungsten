@@ -15,7 +15,7 @@ namespace Tungsten.Optimizations;
 
 /// <summary>
 /// Eliminates List + ToArray allocations in ServerMain.GetPlayersAround.
-/// Uses ThreadLocal list reuse (same pattern as GetEntitiesAroundOptimizer).
+/// Uses ThreadLocal list reuse.
 /// Called by AiTaskBellAlarm during temporal storms and potentially by mods.
 /// Impact: low-medium (only during storms with bells), but zero implementation cost.
 /// </summary>

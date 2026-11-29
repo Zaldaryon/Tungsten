@@ -28,7 +28,6 @@ public class TungstenConfig
     public bool EnableWildcardFastMatchOptimization { get; set; } = true;
 
     // New optimizations (v1.3.0)
-    public bool EnableGetEntitiesAroundOptimization { get; set; } = true;
     public bool EnableEntityDespawnPacketOptimization { get; set; } = true;
     public bool EnableRecipeBaseLinqOptimization { get; set; } = true;
 
@@ -300,13 +299,6 @@ public class TungstenConfig
                     changed = true;
                 }
                 break;
-            case "getentitiesaroundoptimization":
-                if (EnableGetEntitiesAroundOptimization != value)
-                {
-                    EnableGetEntitiesAroundOptimization = value;
-                    changed = true;
-                }
-                break;
             case "entitydespawnpacketoptimization":
                 if (EnableEntityDespawnPacketOptimization != value)
                 {
@@ -399,7 +391,6 @@ public class TungstenConfig
             "unifiedruntimecircuitbreaker" => EnableUnifiedRuntimeCircuitBreaker,
             "ilsignaturemanifestvalidation" => EnableIlSignatureManifestValidation,
             "benchmarkharness" => EnableBenchmarkHarness,
-            "getentitiesaroundoptimization" => EnableGetEntitiesAroundOptimization,
             "entitydespawnpacketoptimization" => EnableEntityDespawnPacketOptimization,
             "recipebaselinqoptimization" => EnableRecipeBaseLinqOptimization,
             "broadcastlinqoptimization" => EnableBroadcastLinqOptimization,
@@ -437,7 +428,6 @@ public class TungstenConfig
             "unifiedruntimecircuitbreaker" => EnableUnifiedRuntimeCircuitBreaker,
             "ilsignaturemanifestvalidation" => EnableIlSignatureManifestValidation,
             "benchmarkharness" => EnableBenchmarkHarness,
-            "getentitiesaroundoptimization" => EnableGetEntitiesAroundOptimization,
             "entitydespawnpacketoptimization" => EnableEntityDespawnPacketOptimization,
             "recipebaselinqoptimization" => EnableRecipeBaseLinqOptimization,
             "broadcastlinqoptimization" => EnableBroadcastLinqOptimization,
