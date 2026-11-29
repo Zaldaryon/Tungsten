@@ -453,18 +453,6 @@ namespace Tungsten
                 }
             }
 
-            if (config.EnableGetPlayersAroundOptimization)
-            {
-                try
-                {
-                    GetPlayersAroundOptimizer.Initialize(api, harmony);
-                }
-                catch (Exception ex)
-                {
-                    Api.Logger.Error("[Tungsten] [GetPlayersAroundOptimization] " + ex.Message);
-                }
-            }
-
             if (config.EnableGenTerraZeroAllocOptimization)
             {
                 try
@@ -541,7 +529,6 @@ namespace Tungsten
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagBroadcastLinq());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagBulkEntityAttributesPacket());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagClassRegistryFrozen());
-            Diagnostics.DiagRegistry.Register(new Diagnostics.DiagGetPlayersAround());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagGenTerraZeroAlloc());
             api.Logger.Notification($"[Tungsten] Diagnostic modules registered: {Diagnostics.DiagRegistry.Count}");
 
@@ -690,10 +677,6 @@ namespace Tungsten
                     .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
                     .HandleWith(args => tungstenCommand.Execute(args))
                 .EndSubCommand()
-                .BeginSubCommand("getplayersaroundoptimization")
-                    .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
-                    .HandleWith(args => tungstenCommand.Execute(args))
-                .EndSubCommand()
                 .BeginSubCommand("health")
                     .WithDescription("Show multi-mod patch conflicts and event handler counts")
                     .HandleWith(args => tungstenCommand.Execute(args))
@@ -749,12 +732,11 @@ namespace Tungsten
             if (config.EnableBroadcastLinqOptimization) enabled++; else disabled.Add("BroadcastLinqOptimization");
             if (config.EnableBulkEntityAttributesPacketOptimization) enabled++; else disabled.Add("BulkEntityAttributesPacketOptimization");
             if (config.EnableClassRegistryFrozenOptimization) enabled++; else disabled.Add("ClassRegistryFrozenOptimization");
-            if (config.EnableGetPlayersAroundOptimization) enabled++; else disabled.Add("GetPlayersAroundOptimization");
             if (config.EnableGenTerraZeroAllocOptimization) enabled++; else disabled.Add("GenTerraZeroAllocOptimization");
             if (config.EnableGenTerraBitArrayOptimization) enabled++; else disabled.Add("GenTerraBitArrayOptimization");
             if (config.EnableGenTerraNativeNoiseOptimization) enabled++; else disabled.Add("GenTerraNativeNoiseOptimization");
 
-            string msg = $"[Tungsten] Initialized ({enabled}/26 optimizations enabled)";
+            string msg = $"[Tungsten] Initialized ({enabled}/25 optimizations enabled)";
             if (disabled.Count > 0) msg += $" - Disabled: {string.Join(", ", disabled)}";
             Api.Logger.Notification(msg);
         }
@@ -779,7 +761,6 @@ namespace Tungsten
             BroadcastLinqOptimizer.Dispose();
             BulkEntityAttributesPacketOptimizer.Dispose();
             ClassRegistryFrozenOptimizer.Dispose();
-            GetPlayersAroundOptimizer.Dispose();
 
             // Dispose all instance optimizers
             EntityListOptimizer?.CleanupOnFailure();
@@ -1019,7 +1000,6 @@ namespace Tungsten
                 restartRequired |= oldConfig.EnableBroadcastLinqOptimization != config.EnableBroadcastLinqOptimization;
                 restartRequired |= oldConfig.EnableBulkEntityAttributesPacketOptimization != config.EnableBulkEntityAttributesPacketOptimization;
                 restartRequired |= oldConfig.EnableClassRegistryFrozenOptimization != config.EnableClassRegistryFrozenOptimization;
-                restartRequired |= oldConfig.EnableGetPlayersAroundOptimization != config.EnableGetPlayersAroundOptimization;
 
                 if (restartRequired)
                 {

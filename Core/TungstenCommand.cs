@@ -37,7 +37,6 @@ namespace Tungsten
                 ["broadcastlinqoptimization"] = (c, v) => c.EnableBroadcastLinqOptimization = v,
                 ["bulkentityattributespacketoptimization"] = (c, v) => c.EnableBulkEntityAttributesPacketOptimization = v,
                 ["classregistryfrozenoptimization"] = (c, v) => c.EnableClassRegistryFrozenOptimization = v,
-                ["getplayersaroundoptimization"] = (c, v) => c.EnableGetPlayersAroundOptimization = v,
                 ["threadlocallifecyclereset"] = (c, v) => c.EnableThreadLocalLifecycleReset = v,
                 ["reusablecollectionpoolconcurrentoptimization"] = (c, v) => c.EnableReusableCollectionPoolConcurrentOptimization = v,
                 ["reusablecollectionpoolconstructorcacheoptimization"] = (c, v) => c.EnableReusableCollectionPoolConstructorCacheOptimization = v,
@@ -265,7 +264,6 @@ namespace Tungsten
             config.EnableBroadcastLinqOptimization = enable;
             config.EnableBulkEntityAttributesPacketOptimization = enable;
             config.EnableClassRegistryFrozenOptimization = enable;
-            config.EnableGetPlayersAroundOptimization = enable;
             config.EnableGenTerraZeroAllocOptimization = enable;
             config.EnableGenTerraBitArrayOptimization = enable;
             config.EnableGenTerraNativeNoiseOptimization = enable;
@@ -353,8 +351,7 @@ namespace Tungsten
             status.Append("recipebaselinqoptimization: ").Append(config.EnableRecipeBaseLinqOptimization ? "ON" : "OFF").AppendLine();
             status.Append("broadcastlinqoptimization: ").Append(config.EnableBroadcastLinqOptimization ? "ON" : "OFF").Append(" | ");
             status.Append("bulkentityattributespacketoptimization: ").Append(config.EnableBulkEntityAttributesPacketOptimization ? "ON" : "OFF").AppendLine();
-            status.Append("classregistryfrozenoptimization: ").Append(config.EnableClassRegistryFrozenOptimization ? "ON" : "OFF").Append(" | ");
-            status.Append("getplayersaroundoptimization: ").Append(config.EnableGetPlayersAroundOptimization ? "ON" : "OFF").AppendLine();
+            status.Append("classregistryfrozenoptimization: ").Append(config.EnableClassRegistryFrozenOptimization ? "ON" : "OFF").AppendLine();
             status.Append("genterrazeroallocoptimization: ").Append(config.EnableGenTerraZeroAllocOptimization ? "ON" : "OFF").Append(" | ");
             status.Append("genterrabitarrayoptimization: ").Append(config.EnableGenTerraBitArrayOptimization ? "ON" : "OFF").Append(" | ");
             status.Append("genterranativenoiseoptimization: ").Append(config.EnableGenTerraNativeNoiseOptimization ? "ON" : "OFF").AppendLine();

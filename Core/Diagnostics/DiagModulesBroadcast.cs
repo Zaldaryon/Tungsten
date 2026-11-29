@@ -95,38 +95,4 @@ namespace Tungsten.Diagnostics
             DiagLog.Footer(api, caller);
         }
     }
-
-    public sealed class DiagGetPlayersAround : IDiagModule
-    {
-        public string ShortName => "getplayersaround";
-        public string DisplayName => "GetPlayersAround Optimization";
-        public static volatile bool enabled;
-        public bool Enabled => enabled;
-
-        static long callsTotal;
-        static long listsReused;
-        static long recursionFallbacks;
-        static long startTick;
-
-        public void Enable() { startTick = Environment.TickCount64; enabled = true; }
-        public void Disable() { enabled = false; }
-        public void Reset() { Interlocked.Exchange(ref callsTotal, 0); Interlocked.Exchange(ref listsReused, 0); Interlocked.Exchange(ref recursionFallbacks, 0); startTick = Environment.TickCount64; }
-
-        public static void OnReuse() { if (enabled) { Interlocked.Increment(ref callsTotal); Interlocked.Increment(ref listsReused); } }
-        public static void OnRecursionFallback() { if (enabled) { Interlocked.Increment(ref callsTotal); Interlocked.Increment(ref recursionFallbacks); } }
-
-        public void Dump(ICoreServerAPI api, IServerPlayer caller)
-        {
-            var total = Interlocked.Read(ref callsTotal);
-            var reused = Interlocked.Read(ref listsReused);
-            var fallbacks = Interlocked.Read(ref recursionFallbacks);
-            var pct = total > 0 ? (double)reused / total * 100.0 : 0;
-            var elapsed = (Environment.TickCount64 - startTick) / 1000.0;
-
-            DiagLog.Header(api, caller, ShortName);
-            DiagLog.Line(api, caller, $"total={total} reused={reused} recursionFallbacks={fallbacks} reuseRate={pct:F1}%");
-            DiagLog.Line(api, caller, $"rate={total / Math.Max(elapsed, 1):F1}/s over {elapsed:F0}s | GC saved ~{reused * 24 / 1024.0 / 1024.0:F3} MB");
-            DiagLog.Footer(api, caller);
-        }
-    }
 }

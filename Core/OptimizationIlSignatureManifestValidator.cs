@@ -227,20 +227,6 @@ namespace Tungsten
                     ["1.22.1"] = "dc1654ab869aa51fed18576d3e9a55c50eb6310ad09e066a4d26fed31d5441a6",
                     ["1.22.2"] = "dc1654ab869aa51fed18576d3e9a55c50eb6310ad09e066a4d26fed31d5441a6",
                 }
-            ),
-            new SignatureRule(
-                "GetPlayersAroundOptimization.GetPlayersAround",
-                "EnableGetPlayersAroundOptimization",
-                "GetPlayersAroundOptimization",
-                "Vintagestory.Server.ServerMain",
-                "GetPlayersAround",
-                new[] { "Vec3d", "System.Single", "System.Single", "ActionConsumable" },
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["1.22.0"] = "708ae19216c06dbeb7cb38b47e18b6eb1feb2c1be997a75583af9bb520978036",
-                    ["1.22.1"] = "d49b4982acedce4d6f905963065cd7b03cb6a0bc2652fb0f5f493dd13cdac04e",
-                    ["1.22.2"] = "d49b4982acedce4d6f905963065cd7b03cb6a0bc2652fb0f5f493dd13cdac04e",
-                }
             )
         };
 
