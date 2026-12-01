@@ -140,8 +140,8 @@ namespace Tungsten
                 monitor.StartAdvancedMonitoring();
             }
 
-            // Stability: leak watchdog (always active, negligible cost)
-            leakWatchdog = new LeakWatchdog(api);
+            // Stability: leak watchdog (on-demand via /tungsten health; periodic game-thread checks when EnableAdvancedMonitoring is on)
+            leakWatchdog = new LeakWatchdog(api, enablePeriodicChecks: config.EnableAdvancedMonitoring);
 
             // Stability: patch conflict detection (deferred to RunGame so all mods are loaded)
             api.Event.ServerRunPhase(EnumServerRunPhase.RunGame, () =>
@@ -775,11 +775,13 @@ namespace Tungsten
         public void StartAdvancedMonitoring()
         {
             monitor?.StartAdvancedMonitoring();
+            leakWatchdog?.SetPeriodicChecksEnabled(true);
         }
 
         public void StopAdvancedMonitoring()
         {
             monitor?.StopAdvancedMonitoring();
+            leakWatchdog?.SetPeriodicChecksEnabled(false);
         }
 
         public TextCommandResult ToggleBenchmarkHarness(bool enable)
@@ -946,6 +948,12 @@ namespace Tungsten
                     }
                 }
 
+
+                if (oldConfig.EnableAdvancedMonitoring != config.EnableAdvancedMonitoring)
+                {
+                    leakWatchdog?.SetPeriodicChecksEnabled(config.EnableAdvancedMonitoring);
+                    Api.Logger.Notification($"  LeakWatchdog periodic checks: {(config.EnableAdvancedMonitoring ? "ENABLED" : "DISABLED")} Applied");
+                }
 
                 // Check if any optimization toggles changed (requires restart)
                 bool restartRequired = false;
