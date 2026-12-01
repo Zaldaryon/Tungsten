@@ -72,14 +72,14 @@ public static class BroadcastLinqOptimizer
         // Patch byte[] overload
         var byteMethod = AccessTools.Method(serverMainType, "BroadcastArbitraryPacket",
             new[] { typeof(byte[]), typeof(IServerPlayer[]) });
-        if (byteMethod != null)
+        if (byteMethod != null && callSendPacketPlayer != null)
             harmony.Patch(byteMethod, prefix: new HarmonyMethod(typeof(BroadcastLinqOptimizer), nameof(BroadcastBytes_Prefix)));
 
         // Packet_Server overload: skipped in 1.22.2+ (reusableBuffer changed to static BoxedPacket,
         // PreparePacketForSending signature changed). The byte[] and UDP overloads still provide value.
 
         // Patch UDP overload
-        if (udpPacketType != null)
+        if (udpPacketType != null && callSendPacketUdp != null)
         {
             var udpMethod = AccessTools.Method(serverMainType, "BroadcastArbitraryUdpPacket",
                 new[] { udpPacketType, typeof(IServerPlayer[]) });
@@ -191,38 +191,40 @@ public static class BroadcastLinqOptimizer
         if (disabled || !OptimizationRuntimeCircuitBreaker.ShouldRun(CircuitKey))
             return true;
 
+        IDictionary clientsDict;
         try
         {
             TungstenProfiler.Mark("tungsten-broadcast-bytes");
             DiagBroadcastLinq.OnIntercept();
-            var clientsDict = getClients(__instance) as IDictionary;
-            if (clientsDict == null) return true;
-
-            int clientCount = 0;
-            foreach (DictionaryEntry entry in clientsDict)
-            {
-                var client = entry.Value;
-                int state = getClientState(client);
-                if (state == (int)EnumClientState.Offline || state == (int)EnumClientState.Queued) continue;
-
-                if (!ShouldSkip(client, skipPlayers))
-                {
-                    var player = getClientPlayer(client);
-                    if (player != null)
-                    {
-                        callSendPacketPlayer(__instance, player, data);
-                        clientCount++;
-                    }
-                }
-            }
-            DiagBroadcastLinq.OnClosuresAvoided(clientCount);
-            return false;
+            clientsDict = getClients(__instance) as IDictionary;
         }
         catch (Exception)
         {
             Disable("runtime exception in BroadcastBytes");
             return true;
         }
+
+        if (clientsDict == null) return true;
+
+        int clientCount = 0;
+        foreach (DictionaryEntry entry in clientsDict)
+        {
+            var client = entry.Value;
+            int state = getClientState(client);
+            if (state == (int)EnumClientState.Offline || state == (int)EnumClientState.Queued) continue;
+
+            if (!ShouldSkip(client, skipPlayers))
+            {
+                var player = getClientPlayer(client);
+                if (player != null)
+                {
+                    callSendPacketPlayer(__instance, player, data);
+                    clientCount++;
+                }
+            }
+        }
+        DiagBroadcastLinq.OnClosuresAvoided(clientCount);
+        return false;
     }
 
     public static bool BroadcastPacket_Prefix(object __instance, object packet, IServerPlayer[] skipPlayers)
@@ -230,49 +232,51 @@ public static class BroadcastLinqOptimizer
         if (disabled || !OptimizationRuntimeCircuitBreaker.ShouldRun(CircuitKey))
             return true;
 
+        IDictionary clientsDict;
         try
         {
             TungstenProfiler.Mark("tungsten-broadcast-packet");
             DiagBroadcastLinq.OnIntercept();
-            var clientsDict = getClients(__instance) as IDictionary;
-            if (clientsDict == null) return true;
-
-            callSerialize(__instance, packet);
-            byte[] preparedData = null;
-            bool compressed = false;
-
-            foreach (DictionaryEntry entry in clientsDict)
-            {
-                var client = entry.Value;
-                int state = getClientState(client);
-                if (state == (int)EnumClientState.Offline || state == (int)EnumClientState.Queued) continue;
-
-                if (!ShouldSkip(client, skipPlayers))
-                {
-                    if (preparedData == null)
-                    {
-                        var socket = getClientSocket(client);
-                        if (socket == null) continue;
-                        var buffer = getReusableBuffer(__instance);
-                        var config = getConfig(__instance);
-                        bool compress = getCompressPackets(config);
-                        var prepareMethod = AccessTools.Method(socket.GetType(), "PreparePacketForSending");
-                        var args = new object[] { buffer, compress, false };
-                        preparedData = (byte[])prepareMethod.Invoke(socket, args);
-                        compressed = (bool)args[2];
-                    }
-                    callSendPreparedPacket(__instance, client, preparedData, compressed);
-                    if (dummyNetConnectionType != null && dummyNetConnectionType.IsInstanceOfType(getClientSocket(client)))
-                        preparedData = null;
-                }
-            }
-            return false;
+            clientsDict = getClients(__instance) as IDictionary;
         }
         catch (Exception)
         {
             Disable("runtime exception in BroadcastPacket");
             return true;
         }
+
+        if (clientsDict == null) return true;
+
+        callSerialize(__instance, packet);
+        byte[] preparedData = null;
+        bool compressed = false;
+
+        foreach (DictionaryEntry entry in clientsDict)
+        {
+            var client = entry.Value;
+            int state = getClientState(client);
+            if (state == (int)EnumClientState.Offline || state == (int)EnumClientState.Queued) continue;
+
+            if (!ShouldSkip(client, skipPlayers))
+            {
+                if (preparedData == null)
+                {
+                    var socket = getClientSocket(client);
+                    if (socket == null) continue;
+                    var buffer = getReusableBuffer(__instance);
+                    var config = getConfig(__instance);
+                    bool compress = getCompressPackets(config);
+                    var prepareMethod = AccessTools.Method(socket.GetType(), "PreparePacketForSending");
+                    var args = new object[] { buffer, compress, false };
+                    preparedData = (byte[])prepareMethod.Invoke(socket, args);
+                    compressed = (bool)args[2];
+                }
+                callSendPreparedPacket(__instance, client, preparedData, compressed);
+                if (dummyNetConnectionType != null && dummyNetConnectionType.IsInstanceOfType(getClientSocket(client)))
+                    preparedData = null;
+            }
+        }
+        return false;
     }
 
     public static bool BroadcastUdp_Prefix(object __instance, object data, IServerPlayer[] skipPlayers)
@@ -280,29 +284,31 @@ public static class BroadcastLinqOptimizer
         if (disabled || !OptimizationRuntimeCircuitBreaker.ShouldRun(CircuitKey))
             return true;
 
+        IDictionary clientsDict;
         try
         {
             TungstenProfiler.Mark("tungsten-broadcast-udp");
             DiagBroadcastLinq.OnIntercept();
-            var clientsDict = getClients(__instance) as IDictionary;
-            if (clientsDict == null) return true;
-
-            foreach (DictionaryEntry entry in clientsDict)
-            {
-                var client = entry.Value;
-                int state = getClientState(client);
-                if (state == (int)EnumClientState.Offline || state == (int)EnumClientState.Queued) continue;
-
-                if (!ShouldSkip(client, skipPlayers))
-                    callSendPacketUdp(__instance, client, data);
-            }
-            return false;
+            clientsDict = getClients(__instance) as IDictionary;
         }
         catch (Exception)
         {
             Disable("runtime exception in BroadcastUdp");
             return true;
         }
+
+        if (clientsDict == null) return true;
+
+        foreach (DictionaryEntry entry in clientsDict)
+        {
+            var client = entry.Value;
+            int state = getClientState(client);
+            if (state == (int)EnumClientState.Offline || state == (int)EnumClientState.Queued) continue;
+
+            if (!ShouldSkip(client, skipPlayers))
+                callSendPacketUdp(__instance, client, data);
+        }
+        return false;
     }
 
     private static bool ShouldSkip(object client, IServerPlayer[] skipPlayers)
