@@ -32,10 +32,10 @@ namespace Tungsten.Diagnostics
         }
     }
 
-    public sealed class DiagPhysicsManagerList : IDiagModule
+    public sealed class DiagPhysicsManagerMethodList : IDiagModule
     {
-        public string ShortName => "physicsmanagerlist";
-        public string DisplayName => "PhysicsManager List Optimization";
+        public string ShortName => "physicsmanagermethodlist";
+        public string DisplayName => "PhysicsManager MethodList Optimization";
         public static volatile bool enabled;
         public bool Enabled => enabled;
 
@@ -59,31 +59,7 @@ namespace Tungsten.Diagnostics
             DiagLog.Header(api, caller, ShortName);
             DiagLog.Line(api, caller, $"ticks={ticks} allocsAvoided={allocs}");
             DiagLog.Line(api, caller, $"rate={ticks / Math.Max(elapsed, 1):F1}/s over {elapsed:F0}s | GC saved ~{allocs * 32 / 1024.0 / 1024.0:F3} MB");
-            DiagLog.Footer(api, caller);
-        }
-    }
-
-    public sealed class DiagPhysicsManagerMethodList : IDiagModule
-    {
-        public string ShortName => "physicsmanagermethodlist";
-        public string DisplayName => "PhysicsManager MethodList Optimization";
-        public static volatile bool enabled;
-        public bool Enabled => enabled;
-
-        static long startTick;
-
-        public void Enable() { startTick = Environment.TickCount64; enabled = true; }
-        public void Disable() { enabled = false; }
-        public void Reset() { startTick = Environment.TickCount64; }
-
-        public void Dump(ICoreServerAPI api, IServerPlayer caller)
-        {
-            var elapsed = (Environment.TickCount64 - startTick) / 1000.0;
-
-            DiagLog.Header(api, caller, ShortName);
-            DiagLog.Line(api, caller, "counter shared with physicsmanagerlist (same ReusableCollectionPool path)");
-            DiagLog.Line(api, caller, $"target methods: SendPositionsAndAnimations, SendTrackedEntitiesStateChanges");
-            DiagLog.Line(api, caller, $"active only in multiplayer with entities in player tracking range ({elapsed:F0}s elapsed)");
+            DiagLog.Line(api, caller, "target methods: SendPositionsAndAnimations, SendTrackedEntitiesStateChanges");
             DiagLog.Footer(api, caller);
         }
     }

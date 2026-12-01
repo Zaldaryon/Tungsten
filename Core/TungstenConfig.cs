@@ -40,7 +40,6 @@ public class TungstenConfig
     public bool EnableGenTerraNativeNoiseOptimization { get; set; } = true;
 
     // Advanced GC Optimizations (v1.9.2) - Prioritize GC performance over RAM
-    public bool EnablePhysicsManagerListOptimization { get; set; } = true;
     public bool EnablePhysicsManagerMethodListOptimization { get; set; } = true;
     public bool EnableServerMainLinqOptimization { get; set; } = true;
 

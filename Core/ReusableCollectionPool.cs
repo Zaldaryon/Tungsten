@@ -137,9 +137,8 @@ namespace Tungsten
         {
             if (listType == null) throw new ArgumentNullException(nameof(listType));
 
-            // Diag: PhysicsManager optimizations share slot 0 via this pool
-            DiagPhysicsManagerList.OnTick();
-            DiagPhysicsManagerList.OnAllocationAvoided();
+            DiagPhysicsManagerMethodList.OnTick();
+            DiagPhysicsManagerMethodList.OnAllocationAvoided();
 
             if (ThreadLocalHelper.IsDisposing)
                 return Activator.CreateInstance(listType);

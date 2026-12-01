@@ -335,17 +335,6 @@ namespace Tungsten
                 }
             }
             // Advanced GC Optimizations (v1.11.0)
-            if (config.EnablePhysicsManagerListOptimization)
-            {
-                try
-                {
-                    PhysicsManagerListOptimizer.Initialize(api, harmony);                }
-                catch (Exception ex)
-                {
-                    Api.Logger.Error("[Tungsten] [PhysicsManagerListOptimization] " + ex.Message);
-                }
-            }
-
             if (config.EnablePhysicsManagerMethodListOptimization)
             {
                 try
@@ -519,7 +508,6 @@ namespace Tungsten
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagGridRecipe());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagPropickReading());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagSendPlayerEntityDeaths());
-            Diagnostics.DiagRegistry.Register(new Diagnostics.DiagPhysicsManagerList());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagPhysicsManagerMethodList());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagServerMainLinq());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagPlaceholder());
@@ -556,10 +544,6 @@ namespace Tungsten
                     .HandleWith(args => tungstenCommand.Execute(args))
                 .EndSubCommand()
                 .BeginSubCommand("entitylistreuse")
-                    .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
-                    .HandleWith(args => tungstenCommand.Execute(args))
-                .EndSubCommand()
-                .BeginSubCommand("physicspacketlistreuse")
                     .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
                     .HandleWith(args => tungstenCommand.Execute(args))
                 .EndSubCommand()
@@ -604,10 +588,6 @@ namespace Tungsten
                     .HandleWith(args => tungstenCommand.Execute(args))
                 .EndSubCommand()
                 .BeginSubCommand("sendplayerentitydeathsoptimization")
-                    .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
-                    .HandleWith(args => tungstenCommand.Execute(args))
-                .EndSubCommand()
-                .BeginSubCommand("physicsmanagerlistoptimization")
                     .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
                     .HandleWith(args => tungstenCommand.Execute(args))
                 .EndSubCommand()
@@ -722,7 +702,6 @@ namespace Tungsten
             if (config.EnableGridRecipeOptimization) enabled++; else disabled.Add("GridRecipeOptimization");
             if (config.EnablePropickReadingOptimization) enabled++; else disabled.Add("PropickReadingOptimization");
             if (config.EnableSendPlayerEntityDeathsOptimization) enabled++; else disabled.Add("SendPlayerEntityDeathsOptimization");
-            if (config.EnablePhysicsManagerListOptimization) enabled++; else disabled.Add("PhysicsManagerListOptimization");
             if (config.EnablePhysicsManagerMethodListOptimization) enabled++; else disabled.Add("PhysicsManagerMethodListOptimization");
             if (config.EnableServerMainLinqOptimization) enabled++; else disabled.Add("ServerMainLinqOptimization");
             if (config.EnablePlaceholderOptimization) enabled++; else disabled.Add("PlaceholderOptimization");
@@ -736,7 +715,7 @@ namespace Tungsten
             if (config.EnableGenTerraBitArrayOptimization) enabled++; else disabled.Add("GenTerraBitArrayOptimization");
             if (config.EnableGenTerraNativeNoiseOptimization) enabled++; else disabled.Add("GenTerraNativeNoiseOptimization");
 
-            string msg = $"[Tungsten] Initialized ({enabled}/25 optimizations enabled)";
+            string msg = $"[Tungsten] Initialized ({enabled}/24 optimizations enabled)";
             if (disabled.Count > 0) msg += $" - Disabled: {string.Join(", ", disabled)}";
             Api.Logger.Notification(msg);
         }
@@ -751,7 +730,6 @@ namespace Tungsten
             harmony?.UnpatchAll("com.tungsten.optimizations");
 
             // v1.10.2: Dispose all static optimizers to prevent memory leaks on reload
-            PhysicsManagerListOptimizer.Dispose();
             PhysicsManagerMethodListOptimizer.Dispose();
             ServerMainLinqOptimizer.Dispose();
             PlaceholderOptimization.Dispose();
@@ -983,7 +961,6 @@ namespace Tungsten
                 restartRequired |= oldConfig.EnableGridRecipeOptimization != config.EnableGridRecipeOptimization;
                 restartRequired |= oldConfig.EnablePropickReadingOptimization != config.EnablePropickReadingOptimization;
                 restartRequired |= oldConfig.EnableSendPlayerEntityDeathsOptimization != config.EnableSendPlayerEntityDeathsOptimization;
-                restartRequired |= oldConfig.EnablePhysicsManagerListOptimization != config.EnablePhysicsManagerListOptimization;
                 restartRequired |= oldConfig.EnablePhysicsManagerMethodListOptimization != config.EnablePhysicsManagerMethodListOptimization;
                 restartRequired |= oldConfig.EnableServerMainLinqOptimization != config.EnableServerMainLinqOptimization;
                 restartRequired |= oldConfig.EnablePlaceholderOptimization != config.EnablePlaceholderOptimization;

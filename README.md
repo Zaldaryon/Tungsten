@@ -19,7 +19,7 @@ If you'd like to support my mods and need a server of your own, check out:
 - Keep black-box behavior equivalent to vanilla gameplay logic.
 - Fail safe: if optimization safety checks fail, fallback to vanilla-like paths.
 
-## Optimization Catalog (22)
+## Optimization Catalog (21)
 
 ### Core list reuse
 1. `EnableEntityListReuse`
@@ -40,22 +40,21 @@ If you'd like to support my mods and need a server of your own, check out:
 
 ### Networking and server loop
 12. `EnableSendPlayerEntityDeathsOptimization`
-13. `EnablePhysicsManagerListOptimization`
-14. `EnablePhysicsManagerMethodListOptimization`
-15. `EnableServerMainLinqOptimization`
+13. `EnablePhysicsManagerMethodListOptimization`
+14. `EnableServerMainLinqOptimization`
 
 ### Registry and pattern matching
-16. `EnablePlaceholderOptimization`
-17. `EnableWildcardFastMatchOptimization`
+15. `EnablePlaceholderOptimization`
+16. `EnableWildcardFastMatchOptimization`
 
 ### Entity packets and recipe LINQ (v1.3.0)
-18. `EnableEntityDespawnPacketOptimization`
-19. `EnableRecipeBaseLinqOptimization`
+17. `EnableEntityDespawnPacketOptimization`
+18. `EnableRecipeBaseLinqOptimization`
 
 ### Broadcast, packets, and registry compaction (v1.3.1)
-20. `EnableBroadcastLinqOptimization`
-21. `EnableBulkEntityAttributesPacketOptimization`
-22. `EnableClassRegistryFrozenOptimization`
+19. `EnableBroadcastLinqOptimization`
+20. `EnableBulkEntityAttributesPacketOptimization`
+21. `EnableClassRegistryFrozenOptimization`
 
 ## Key Optimizations Summary
 - `PlaceholderOptimization`:
@@ -85,6 +84,7 @@ If you'd like to support my mods and need a server of your own, check out:
   - reduces memory waste and improves cache locality for registry lookups
 
 ## Removed optimizations
+- **Removed** `EnablePhysicsManagerListOptimization` - reusing `PhysicsManager.ClientList` cleared and refilled the same list on the main thread while `physicsManagerHelper` could still be iterating it in `SendAttributesViaTCP` or `SendEntitySpawns`, causing `InvalidOperationException` or skipped clients. Vanilla allocates one small list per physics tick so off-thread sends read an unchanged snapshot. An existing key in `tungsten.json` is ignored and removed the next time the config is saved.
 - **Removed** `EnableGetPlayersAroundOptimization` - the patch was slower than vanilla (about 410 ns and 360 B per call against 240 ns and 168 B, because it enumerated the client dictionary through the non-generic `IDictionary`), returned wrong players when a `matches` callback queried again, and ran the callback again after an exception. Vanilla only calls the method from `AiTaskBellAlarm`, and a real workload made no calls at all. An existing key in `tungsten.json` is ignored and removed the next time the config is saved.
 - **Removed** `EnableGetEntitiesAroundOptimization` - patching `GameMain.GetEntitiesAround` made typical calls about 1.5 us slower, because a patched method is compiled without tiering or dynamic PGO, to save a few dozen bytes per call (most calls use radius 3 or less and return no entities). On a real workload it made no measurable difference to tick time or GC. An existing `EnableGetEntitiesAroundOptimization` key in `tungsten.json` is ignored and removed the next time the config is saved.
 
