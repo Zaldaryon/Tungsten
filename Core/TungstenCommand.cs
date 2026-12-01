@@ -15,7 +15,6 @@ namespace Tungsten
             new Dictionary<string, Action<TungstenConfig, bool>>(StringComparer.Ordinal)
             {
                 ["entitylistreuse"] = (c, v) => c.EnableEntityListReuse = v,
-                ["physicspacketlistreuse"] = (c, v) => c.EnablePhysicsManagerListOptimization = v,
                 ["blocklistreuse"] = (c, v) => c.EnableBlockListReuse = v,
                 ["getdropslistreuse"] = (c, v) => c.EnableGetDropsListReuse = v,
                 ["eventmanagerlistreuse"] = (c, v) => c.EnableEventManagerListReuse = v,
@@ -27,7 +26,6 @@ namespace Tungsten
                 ["gridrecipeoptimization"] = (c, v) => c.EnableGridRecipeOptimization = v,
                 ["propickreadingoptimization"] = (c, v) => c.EnablePropickReadingOptimization = v,
                 ["sendplayerentitydeathsoptimization"] = (c, v) => c.EnableSendPlayerEntityDeathsOptimization = v,
-                ["physicsmanagerlistoptimization"] = (c, v) => c.EnablePhysicsManagerListOptimization = v,
                 ["physicsmanagermethodlistoptimization"] = (c, v) => c.EnablePhysicsManagerMethodListOptimization = v,
                 ["servermainlinqoptimization"] = (c, v) => c.EnableServerMainLinqOptimization = v,
                 ["placeholderoptimization"] = (c, v) => c.EnablePlaceholderOptimization = v,
@@ -254,7 +252,6 @@ namespace Tungsten
             config.EnableGridRecipeOptimization = enable;
             config.EnablePropickReadingOptimization = enable;
             config.EnableSendPlayerEntityDeathsOptimization = enable;
-            config.EnablePhysicsManagerListOptimization = enable;
             config.EnablePhysicsManagerMethodListOptimization = enable;
             config.EnableServerMainLinqOptimization = enable;
             config.EnablePlaceholderOptimization = enable;
@@ -342,7 +339,6 @@ namespace Tungsten
             status.Append("gridrecipeoptimization: ").Append(config.EnableGridRecipeOptimization ? "ON" : "OFF").Append(" | ");
             status.Append("propickreadingoptimization: ").Append(config.EnablePropickReadingOptimization ? "ON" : "OFF").AppendLine();
             status.Append("sendplayerentitydeathsoptimization: ").Append(config.EnableSendPlayerEntityDeathsOptimization ? "ON" : "OFF").AppendLine();
-            status.Append("physicsmanagerlistoptimization: ").Append(config.EnablePhysicsManagerListOptimization ? "ON" : "OFF").Append(" | ");
             status.Append("physicsmanagermethodlistoptimization: ").Append(config.EnablePhysicsManagerMethodListOptimization ? "ON" : "OFF").Append(" | ");
             status.Append("servermainlinqoptimization: ").Append(config.EnableServerMainLinqOptimization ? "ON" : "OFF").AppendLine();
             status.Append("placeholderoptimization: ").Append(config.EnablePlaceholderOptimization ? "ON" : "OFF").Append(" | ");

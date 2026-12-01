@@ -47,20 +47,6 @@ namespace Tungsten
                 }
             ),
             new SignatureRule(
-                "PhysicsManagerListOptimization.BuildClientList",
-                "EnablePhysicsManagerListOptimization",
-                "PhysicsManagerListOptimization",
-                "Vintagestory.Server.PhysicsManager",
-                "BuildClientList",
-                new[] { "System.Collections.Generic.ICollection`1" },
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["1.22.0"] = "88257caeef4c5ecf41636faa4123b0c35bcc15bb556460404c262dede0a0894b",
-                    ["1.22.1"] = "7cf08c594dfe4ad948a4391bbae67d6465529d265b4dc34d103881ceaad01be6",
-                    ["1.22.2"] = "7cf08c594dfe4ad948a4391bbae67d6465529d265b4dc34d103881ceaad01be6",
-                }
-            ),
-            new SignatureRule(
                 "PhysicsManagerMethodListOptimization.SendPositionsAndAnimations",
                 "EnablePhysicsManagerMethodListOptimization",
                 "PhysicsManagerMethodListOptimization",
