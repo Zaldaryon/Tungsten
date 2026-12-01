@@ -75,22 +75,28 @@ public static class WildcardFastMatchOptimization
         if (string.IsNullOrEmpty(needle) || needle[0] != '@')
             return true;
 
+        // Preserve vanilla ArgumentNullException("haystack") without disabling the cache
+        if (haystack == null)
+            return true;
+
+        Regex regex;
         try
         {
             TungstenProfiler.Mark("tungsten-wildcardmatch");
             DiagWildcardFastMatch.OnLookup();
-            var regex = GetCachedRegex(needle.Substring(1));
-            if (regex == null)
-                return true; // fallback to vanilla on invalid pattern
-
-            __result = regex.IsMatch(haystack);
-            return false;
+            regex = GetCachedRegex(needle.Substring(1));
         }
         catch
         {
             Disable("runtime exception");
             return true;
         }
+
+        if (regex == null)
+            return true; // fallback to vanilla on invalid pattern
+
+        __result = regex.IsMatch(haystack);
+        return false;
     }
 
     public static void Dispose()
@@ -124,7 +130,6 @@ public static class WildcardFastMatchOptimization
         }
         catch (ArgumentException)
         {
-            Disable("invalid regex pattern");
             return null;
         }
 
