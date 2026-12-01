@@ -16,7 +16,6 @@ namespace Tungsten
         public ICoreServerAPI Api { get; private set; }
         public EntityListReuseOptimizer EntityListOptimizer { get; private set; }
         public BlockListReuseOptimizer BlockListOptimizer { get; private set; }
-        public GetDropsListOptimizer GetDropsListOptimizer { get; private set; }
         private FrameProfilerController frameProfiler;
         private TungstenConfig config;
         private readonly Lock configLock = new();
@@ -187,20 +186,6 @@ namespace Tungsten
                     BlockListOptimizer?.CleanupOnFailure();
                     BlockListOptimizer = null;
                     Api.Logger.Error("[Tungsten] [BlockListReuse] " + ex.Message);
-                }
-            }
-
-            if (config.EnableGetDropsListReuse)
-            {
-                try
-                {
-                    GetDropsListOptimizer = new GetDropsListOptimizer(api);
-                    GetDropsListOptimizer.ApplyPatches(harmony);                }
-                catch (Exception ex)
-                {
-                    GetDropsListOptimizer?.CleanupOnFailure();
-                    GetDropsListOptimizer = null;
-                    Api.Logger.Error("[Tungsten] [GetDropsListReuse] " + ex.Message);
                 }
             }
 
@@ -498,7 +483,6 @@ namespace Tungsten
             Diagnostics.DiagRegistry.SetApi(api);
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagEntityListReuse());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagBlockListReuse());
-            Diagnostics.DiagRegistry.Register(new Diagnostics.DiagGetDropsListReuse());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagEventManagerListReuse());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagChunkLoading());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagChunkUnloading());
@@ -548,10 +532,6 @@ namespace Tungsten
                     .HandleWith(args => tungstenCommand.Execute(args))
                 .EndSubCommand()
                 .BeginSubCommand("blocklistreuse")
-                    .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
-                    .HandleWith(args => tungstenCommand.Execute(args))
-                .EndSubCommand()
-                .BeginSubCommand("getdropslistreuse")
                     .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
                     .HandleWith(args => tungstenCommand.Execute(args))
                 .EndSubCommand()
@@ -692,7 +672,6 @@ namespace Tungsten
             
             if (config.EnableEntityListReuse) enabled++; else disabled.Add("EntityListReuse");
             if (config.EnableBlockListReuse) enabled++; else disabled.Add("BlockListReuse");
-            if (config.EnableGetDropsListReuse) enabled++; else disabled.Add("GetDropsListReuse");
             if (config.EnableEventManagerListReuse) enabled++; else disabled.Add("EventManagerListReuse");
             if (config.EnableChunkLoadingOptimization) enabled++; else disabled.Add("ChunkLoadingOptimization");
             if (config.EnableChunkUnloadingOptimization) enabled++; else disabled.Add("ChunkUnloadingOptimization");
@@ -715,7 +694,7 @@ namespace Tungsten
             if (config.EnableGenTerraBitArrayOptimization) enabled++; else disabled.Add("GenTerraBitArrayOptimization");
             if (config.EnableGenTerraNativeNoiseOptimization) enabled++; else disabled.Add("GenTerraNativeNoiseOptimization");
 
-            string msg = $"[Tungsten] Initialized ({enabled}/24 optimizations enabled)";
+            string msg = $"[Tungsten] Initialized ({enabled}/23 optimizations enabled)";
             if (disabled.Count > 0) msg += $" - Disabled: {string.Join(", ", disabled)}";
             Api.Logger.Notification(msg);
         }
@@ -743,7 +722,6 @@ namespace Tungsten
             // Dispose all instance optimizers
             EntityListOptimizer?.CleanupOnFailure();
             BlockListOptimizer?.CleanupOnFailure();
-            GetDropsListOptimizer?.CleanupOnFailure();
 
             // v1.10.3: Notify ThreadLocalHelper BEFORE disposing ThreadLocal instances to prevent race conditions
             ThreadLocalHelper.NotifyDisposing();
@@ -959,7 +937,6 @@ namespace Tungsten
                 bool restartRequired = false;
                 restartRequired |= oldConfig.EnableEntityListReuse != config.EnableEntityListReuse;
                 restartRequired |= oldConfig.EnableBlockListReuse != config.EnableBlockListReuse;
-                restartRequired |= oldConfig.EnableGetDropsListReuse != config.EnableGetDropsListReuse;
                 restartRequired |= oldConfig.EnableEventManagerListReuse != config.EnableEventManagerListReuse;
                 restartRequired |= oldConfig.EnableChunkLoadingOptimization != config.EnableChunkLoadingOptimization;
                 restartRequired |= oldConfig.EnableChunkUnloadingOptimization != config.EnableChunkUnloadingOptimization;

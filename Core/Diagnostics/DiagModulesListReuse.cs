@@ -71,39 +71,6 @@ namespace Tungsten.Diagnostics
         }
     }
 
-    public sealed class DiagGetDropsListReuse : IDiagModule
-    {
-        public string ShortName => "getdropslistreuse";
-        public string DisplayName => "GetDrops List Reuse";
-        public static volatile bool enabled;
-        public bool Enabled => enabled;
-
-        static long listsReused;
-        static long fallbacks;
-        static long startTick;
-
-        public void Enable() { startTick = Environment.TickCount64; enabled = true; }
-        public void Disable() { enabled = false; }
-        public void Reset() { Interlocked.Exchange(ref listsReused, 0); Interlocked.Exchange(ref fallbacks, 0); startTick = Environment.TickCount64; }
-
-        public static void OnReuse() { if (enabled) Interlocked.Increment(ref listsReused); }
-        public static void OnFallback() { if (enabled) Interlocked.Increment(ref fallbacks); }
-
-        public void Dump(ICoreServerAPI api, IServerPlayer caller)
-        {
-            var reused = Interlocked.Read(ref listsReused);
-            var fb = Interlocked.Read(ref fallbacks);
-            var total = reused + fb;
-            var pct = total > 0 ? (double)reused / total * 100.0 : 0;
-            var elapsed = (Environment.TickCount64 - startTick) / 1000.0;
-
-            DiagLog.Header(api, caller, ShortName);
-            DiagLog.Line(api, caller, $"reused={reused} fallbacks={fb} reuseRate={pct:F1}%");
-            DiagLog.Line(api, caller, $"rate={reused / Math.Max(elapsed, 1):F1}/s over {elapsed:F0}s | GC saved ~{reused * 64 / 1024.0 / 1024.0:F3} MB");
-            DiagLog.Footer(api, caller);
-        }
-    }
-
     public sealed class DiagEventManagerListReuse : IDiagModule
     {
         public string ShortName => "eventmanagerlistreuse";

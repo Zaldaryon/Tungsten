@@ -7,7 +7,6 @@ public class TungstenConfig
     // Optimization toggles
     public bool EnableEntityListReuse { get; set; } = true;
     public bool EnableBlockListReuse { get; set; } = true;
-    public bool EnableGetDropsListReuse { get; set; } = true;
     public bool EnableEventManagerListReuse { get; set; } = true;
     public bool EnableChunkLoadingOptimization { get; set; } = true;
     public bool EnableChunkUnloadingOptimization { get; set; } = true;

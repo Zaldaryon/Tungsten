@@ -19,42 +19,41 @@ If you'd like to support my mods and need a server of your own, check out:
 - Keep black-box behavior equivalent to vanilla gameplay logic.
 - Fail safe: if optimization safety checks fail, fallback to vanilla-like paths.
 
-## Optimization Catalog (21)
+## Optimization Catalog (20)
 
 ### Core list reuse
 1. `EnableEntityListReuse`
 2. `EnableBlockListReuse`
-3. `EnableGetDropsListReuse`
-4. `EnableEventManagerListReuse`
+3. `EnableEventManagerListReuse`
 
 ### Chunk and world flow
-5. `EnableChunkLoadingOptimization`
-6. `EnableChunkUnloadingOptimization`
+4. `EnableChunkLoadingOptimization`
+5. `EnableChunkUnloadingOptimization`
 
 ### Gameplay/crafting/inventory
-7. `EnableEntitySimulationOptimization`
-8. `EnableCookingContainerOptimization`
-9. `EnableContainerOptimization`
-10. `EnableGridRecipeOptimization`
-11. `EnablePropickReadingOptimization`
+6. `EnableEntitySimulationOptimization`
+7. `EnableCookingContainerOptimization`
+8. `EnableContainerOptimization`
+9. `EnableGridRecipeOptimization`
+10. `EnablePropickReadingOptimization`
 
 ### Networking and server loop
-12. `EnableSendPlayerEntityDeathsOptimization`
-13. `EnablePhysicsManagerMethodListOptimization`
-14. `EnableServerMainLinqOptimization`
+11. `EnableSendPlayerEntityDeathsOptimization`
+12. `EnablePhysicsManagerMethodListOptimization`
+13. `EnableServerMainLinqOptimization`
 
 ### Registry and pattern matching
-15. `EnablePlaceholderOptimization`
-16. `EnableWildcardFastMatchOptimization`
+14. `EnablePlaceholderOptimization`
+15. `EnableWildcardFastMatchOptimization`
 
 ### Entity packets and recipe LINQ (v1.3.0)
-17. `EnableEntityDespawnPacketOptimization`
-18. `EnableRecipeBaseLinqOptimization`
+16. `EnableEntityDespawnPacketOptimization`
+17. `EnableRecipeBaseLinqOptimization`
 
 ### Broadcast, packets, and registry compaction (v1.3.1)
-19. `EnableBroadcastLinqOptimization`
-20. `EnableBulkEntityAttributesPacketOptimization`
-21. `EnableClassRegistryFrozenOptimization`
+18. `EnableBroadcastLinqOptimization`
+19. `EnableBulkEntityAttributesPacketOptimization`
+20. `EnableClassRegistryFrozenOptimization`
 
 ## Key Optimizations Summary
 - `PlaceholderOptimization`:
@@ -84,6 +83,7 @@ If you'd like to support my mods and need a server of your own, check out:
   - reduces memory waste and improves cache locality for registry lookups
 
 ## Removed optimizations
+- **Removed** `EnableGetDropsListReuse` - reusing the two `List<ItemStack>` instances in `Block.GetDrops` had no reentrancy guard, so a modded `BlockBehavior.GetDrops` calling `GetDrops` on another block cleared the outer call's list and dropped earlier behaviors' items, while pinning the last dropped stacks in thread-local storage between calls. In 3-round interleaved Release microbenchmarks on 1.22.7, the patch was also slower than vanilla (median 366 ns vs 248 ns on tallgrass, 835 ns vs 712 ns on soil) to save 64 to 120 bytes per block break. An existing `EnableGetDropsListReuse` key in `tungsten.json` is ignored and removed the next time the config is saved.
 - **Removed** `EnablePhysicsManagerListOptimization` - reusing `PhysicsManager.ClientList` cleared and refilled the same list on the main thread while `physicsManagerHelper` could still be iterating it in `SendAttributesViaTCP` or `SendEntitySpawns`, causing `InvalidOperationException` or skipped clients. Vanilla allocates one small list per physics tick so off-thread sends read an unchanged snapshot. An existing key in `tungsten.json` is ignored and removed the next time the config is saved.
 - **Removed** `EnableGetPlayersAroundOptimization` - the patch was slower than vanilla (about 410 ns and 360 B per call against 240 ns and 168 B, because it enumerated the client dictionary through the non-generic `IDictionary`), returned wrong players when a `matches` callback queried again, and ran the callback again after an exception. Vanilla only calls the method from `AiTaskBellAlarm`, and a real workload made no calls at all. An existing key in `tungsten.json` is ignored and removed the next time the config is saved.
 - **Removed** `EnableGetEntitiesAroundOptimization` - patching `GameMain.GetEntitiesAround` made typical calls about 1.5 us slower, because a patched method is compiled without tiering or dynamic PGO, to save a few dozen bytes per call (most calls use radius 3 or less and return no entities). On a real workload it made no measurable difference to tick time or GC. An existing `EnableGetEntitiesAroundOptimization` key in `tungsten.json` is ignored and removed the next time the config is saved.
