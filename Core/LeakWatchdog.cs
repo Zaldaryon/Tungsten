@@ -1,39 +1,71 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Reflection;
-using System.Threading;
 using Vintagestory.API.Common;
 using Vintagestory.API.Server;
 
 namespace Tungsten
 {
     /// <summary>
-    /// Periodic watchdog that detects mods leaking event handlers.
-    /// Counts GameTickListeners per mod assembly every 60s, warns on monotonic growth.
-    /// Zero performance impact - iterates handler lists (typically 1-5K entries) once per minute.
+    /// On-demand and opt-in periodic watchdog that counts GameTickListeners per mod assembly
+    /// on the server game thread. Periodic leak checks normalize growth by loaded entity count
+    /// so normal exploration does not produce false warnings.
     /// </summary>
     public sealed class LeakWatchdog : IDisposable
     {
         private readonly ICoreServerAPI api;
-        private readonly Timer timer;
         private readonly Dictionary<string, int> previousCounts = new();
+        private readonly Dictionary<string, double> previousRatios = new();
         private readonly Dictionary<string, int> growthStreak = new();
-        private Dictionary<Assembly, string> assemblyToMod;
-        private readonly object syncLock = new();
+        private readonly Dictionary<Type, FieldInfo> handlerFields = new();
+        private readonly Dictionary<Assembly, string> assemblyToMod = new();
+        private readonly object eventManagerTarget;
+        private readonly FieldInfo[] listenerFields;
+        private long tickListenerId;
 
         private const int CheckIntervalMs = 60_000;
-        private const int GrowthThreshold = 3; // 3 consecutive increases = leak warning
+        private const int GrowthThreshold = 3; // 3 consecutive normalized increases = leak warning
+        private const int MinGrowthDelta = 32; // ignore tiny jitter
+        private const double MinRatioIncrease = 0.05; // handlers/entity increase required
 
-        public LeakWatchdog(ICoreServerAPI api)
+        public LeakWatchdog(ICoreServerAPI api, bool enablePeriodicChecks = false)
         {
             this.api = api;
             BuildAssemblyMap();
-            timer = new Timer(Check, null, CheckIntervalMs, CheckIntervalMs);
+            eventManagerTarget = ResolveEventManagerTarget(api);
+            listenerFields = eventManagerTarget != null
+                ? GetListenerFields(eventManagerTarget.GetType())
+                : Array.Empty<FieldInfo>();
+
+            if (enablePeriodicChecks)
+            {
+                SetPeriodicChecksEnabled(true);
+            }
+        }
+
+        public void SetPeriodicChecksEnabled(bool enabled)
+        {
+            if (enabled)
+            {
+                if (tickListenerId == 0)
+                {
+                    tickListenerId = api.Event.RegisterGameTickListener(OnWatchdogTick, CheckIntervalMs);
+                }
+            }
+            else if (tickListenerId != 0)
+            {
+                api?.Event?.UnregisterGameTickListener(tickListenerId);
+                tickListenerId = 0;
+                previousCounts.Clear();
+                previousRatios.Clear();
+                growthStreak.Clear();
+            }
         }
 
         private void BuildAssemblyMap()
         {
-            assemblyToMod = new Dictionary<Assembly, string>();
             foreach (var mod in api.ModLoader.Mods)
             {
                 foreach (var system in mod.Systems)
@@ -44,56 +76,85 @@ namespace Tungsten
             }
         }
 
-        private void Check(object state)
+        private static object ResolveEventManagerTarget(ICoreServerAPI api)
+        {
+            // ServerMain.EventManager holds GameTickListenersEntity and GameTickListenersBlock
+            var world = api.World;
+            if (world != null)
+            {
+                var worldType = world.GetType();
+                var emField = worldType.GetField("EventManager", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                var em = emField?.GetValue(world);
+                if (em != null) return em;
+
+                var emProp = worldType.GetProperty("EventManager", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                em = emProp?.GetValue(world);
+                if (em != null) return em;
+            }
+
+            return api.Event;
+        }
+
+        private void OnWatchdogTick(float dt)
+        {
+            Check();
+        }
+
+        internal void Check()
         {
             try
             {
                 var currentCounts = CountHandlersByMod();
+                int loadedEntities = Math.Max(api.World?.LoadedEntities?.Count ?? 0, 1);
 
-                lock (syncLock)
+                foreach (var (modId, count) in currentCounts)
                 {
-                    foreach (var (modId, count) in currentCounts)
-                    {
-                        if (previousCounts.TryGetValue(modId, out int prev) && count > prev)
-                        {
-                            growthStreak.TryGetValue(modId, out int streak);
-                            growthStreak[modId] = streak + 1;
+                    double ratio = (double)count / loadedEntities;
 
-                            if (growthStreak[modId] == GrowthThreshold)
-                            {
-                                api.Logger.Warning(
-                                    $"[Tungsten] [LeakWatchdog] Mod '{modId}' handler count growing: {prev} → {count} " +
-                                    $"({GrowthThreshold} consecutive increases). Possible event handler leak.");
-                            }
-                        }
-                        else
+                    if (previousCounts.TryGetValue(modId, out int prev) &&
+                        previousRatios.TryGetValue(modId, out double prevRatio) &&
+                        count - prev >= MinGrowthDelta &&
+                        ratio > prevRatio + MinRatioIncrease)
+                    {
+                        growthStreak.TryGetValue(modId, out int streak);
+                        growthStreak[modId] = streak + 1;
+
+                        if (growthStreak[modId] == GrowthThreshold)
                         {
-                            growthStreak[modId] = 0;
+                            api.Logger.Warning(
+                                $"[Tungsten] [LeakWatchdog] Mod '{modId}' handler count growing: {prev} -> {count} " +
+                                $"({ratio.ToString("F2", CultureInfo.InvariantCulture)}/entity, {GrowthThreshold} consecutive increases). Possible event handler leak.");
                         }
                     }
+                    else
+                    {
+                        growthStreak[modId] = 0;
+                    }
+                }
 
-                    previousCounts.Clear();
-                    foreach (var kv in currentCounts)
-                        previousCounts[kv.Key] = kv.Value;
+                previousCounts.Clear();
+                previousRatios.Clear();
+                foreach (var kv in currentCounts)
+                {
+                    previousCounts[kv.Key] = kv.Value;
+                    previousRatios[kv.Key] = (double)kv.Value / loadedEntities;
                 }
             }
-            catch { } // Watchdog must never crash the server
+            catch
+            {
+                // Watchdog must never crash the server
+            }
         }
 
         private Dictionary<string, int> CountHandlersByMod()
         {
             var counts = new Dictionary<string, int>();
+            if (eventManagerTarget == null || listenerFields.Length == 0)
+                return counts;
 
-            // Access EventManager's listener lists via reflection
-            var eventManager = api.Event;
-            var emType = eventManager.GetType();
-
-            // Walk up to find the actual EventManager with the lists
-            var fields = GetListenerFields(emType);
-
-            foreach (var field in fields)
+            for (int i = 0; i < listenerFields.Length; i++)
             {
-                var list = field.GetValue(eventManager);
+                var list = listenerFields[i].GetValue(eventManagerTarget);
                 if (list == null) continue;
 
                 CountDelegatesInList(list, counts);
@@ -108,7 +169,7 @@ namespace Tungsten
             var current = type;
             while (current != null)
             {
-                foreach (var f in current.GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public))
+                foreach (var f in current.GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly))
                 {
                     if (f.FieldType.IsGenericType &&
                         f.FieldType.GetGenericTypeDefinition() == typeof(List<>) &&
@@ -124,17 +185,20 @@ namespace Tungsten
 
         private void CountDelegatesInList(object list, Dictionary<string, int> counts)
         {
-            // List<GameTickListener> or similar - iterate via IList
-            if (list is not System.Collections.IList ilist) return;
+            if (list is not IList ilist) return;
 
             for (int i = 0; i < ilist.Count; i++)
             {
                 var item = ilist[i];
                 if (item == null) continue;
 
-                // Get the Handler delegate field
-                var handlerField = item.GetType().GetField("Handler",
-                    BindingFlags.Public | BindingFlags.Instance);
+                var itemType = item.GetType();
+                if (!handlerFields.TryGetValue(itemType, out var handlerField))
+                {
+                    handlerField = itemType.GetField("Handler", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                    handlerFields[itemType] = handlerField;
+                }
+
                 if (handlerField == null) continue;
 
                 var handler = handlerField.GetValue(item) as Delegate;
@@ -156,6 +220,7 @@ namespace Tungsten
 
         /// <summary>
         /// Returns current handler counts by mod for the /tungsten health command.
+        /// Must be called on the server game thread.
         /// </summary>
         public Dictionary<string, int> GetCurrentCounts()
         {
@@ -164,7 +229,17 @@ namespace Tungsten
 
         public void Dispose()
         {
-            timer?.Dispose();
+            if (tickListenerId != 0)
+            {
+                api?.Event?.UnregisterGameTickListener(tickListenerId);
+                tickListenerId = 0;
+            }
+
+            previousCounts.Clear();
+            previousRatios.Clear();
+            growthStreak.Clear();
+            handlerFields.Clear();
+            assemblyToMod.Clear();
         }
     }
 }
