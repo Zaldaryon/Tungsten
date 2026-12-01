@@ -16,7 +16,6 @@ namespace Tungsten
             {
                 ["entitylistreuse"] = (c, v) => c.EnableEntityListReuse = v,
                 ["blocklistreuse"] = (c, v) => c.EnableBlockListReuse = v,
-                ["getdropslistreuse"] = (c, v) => c.EnableGetDropsListReuse = v,
                 ["eventmanagerlistreuse"] = (c, v) => c.EnableEventManagerListReuse = v,
                 ["chunkloadingoptimization"] = (c, v) => c.EnableChunkLoadingOptimization = v,
                 ["chunkunloadingoptimization"] = (c, v) => c.EnableChunkUnloadingOptimization = v,
@@ -242,7 +241,6 @@ namespace Tungsten
             var config = mod.GetConfig();
             config.EnableEntityListReuse = enable;
             config.EnableBlockListReuse = enable;
-            config.EnableGetDropsListReuse = enable;
             config.EnableEventManagerListReuse = enable;
             config.EnableChunkLoadingOptimization = enable;
             config.EnableChunkUnloadingOptimization = enable;
@@ -329,7 +327,6 @@ namespace Tungsten
 
             status.Append("entitylistreuse: ").Append(config.EnableEntityListReuse ? "ON" : "OFF").Append(" | ");
             status.Append("blocklistreuse: ").Append(config.EnableBlockListReuse ? "ON" : "OFF").AppendLine();
-            status.Append("getdropslistreuse: ").Append(config.EnableGetDropsListReuse ? "ON" : "OFF").AppendLine();
             status.Append("eventmanagerlistreuse: ").Append(config.EnableEventManagerListReuse ? "ON" : "OFF").Append(" | ");
             status.Append("chunkloadingoptimization: ").Append(config.EnableChunkLoadingOptimization ? "ON" : "OFF").AppendLine();
             status.Append("chunkunloadingoptimization: ").Append(config.EnableChunkUnloadingOptimization ? "ON" : "OFF").Append(" | ");
