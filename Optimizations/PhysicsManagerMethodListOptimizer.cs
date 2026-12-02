@@ -14,6 +14,8 @@ namespace Tungsten.Optimizations;
 /// </summary>
 public static class PhysicsManagerMethodListOptimizer
 {
+    private const string CircuitKey = "PhysicsManagerMethodListOptimization";
+    private static readonly CircuitBreakerFlag circuitFlag = OptimizationRuntimeCircuitBreaker.GetFlag(CircuitKey);
     private static ICoreServerAPI api;
 
     public static void Initialize(ICoreServerAPI serverApi, Harmony harmony)
@@ -64,8 +66,15 @@ public static class PhysicsManagerMethodListOptimizer
             return instructions;
         }
 
+        var getReusableListGeneric = typeof(PhysicsManagerMethodListOptimizer)
+            .GetMethod(nameof(GetReusableList), 1, new[] { typeof(int) });
+        if (getReusableListGeneric == null)
+        {
+            api?.Logger.Warning("[Tungsten] SendPositionsAndAnimations: Could not resolve GetReusableList<T>. Optimization disabled.");
+            return instructions;
+        }
+
         int replaced = 0;
-        int slot = 0;
 
         for (int i = 0; i < codes.Count; i++)
         {
@@ -74,10 +83,9 @@ public static class PhysicsManagerMethodListOptimizer
                 ctor.DeclaringType.GetGenericTypeDefinition() == typeof(List<>) &&
                 ctor.GetParameters().Length == 0)
             {
-                // Replace first 3 List allocations with typed reusable lists
-                ReplaceNewobjWithReusableList(codes, i, ctor.DeclaringType, slot);
+                ReplaceNewobjWithReusableList(codes, i, ctor.DeclaringType, getReusableListGeneric, ReusableCollectionPool.AllocateSlot());
+                i++;
                 replaced++;
-                slot++;
                 if (replaced >= 3) break;
             }
         }
@@ -110,6 +118,14 @@ public static class PhysicsManagerMethodListOptimizer
             return instructions;
         }
 
+        var getReusableListGeneric = typeof(PhysicsManagerMethodListOptimizer)
+            .GetMethod(nameof(GetReusableList), 1, new[] { typeof(int) });
+        if (getReusableListGeneric == null)
+        {
+            api?.Logger.Warning("[Tungsten] SendTrackedEntitiesStateChanges: Could not resolve GetReusableList<T>. Optimization disabled.");
+            return instructions;
+        }
+
         int replaced = 0;
 
         for (int i = 0; i < codes.Count; i++)
@@ -119,7 +135,7 @@ public static class PhysicsManagerMethodListOptimizer
                 ctor.DeclaringType.GetGenericTypeDefinition() == typeof(List<>) &&
                 ctor.GetParameters().Length == 0)
             {
-                ReplaceNewobjWithReusableList(codes, i, ctor.DeclaringType, 0);
+                ReplaceNewobjWithReusableList(codes, i, ctor.DeclaringType, getReusableListGeneric, ReusableCollectionPool.AllocateSlot());
                 replaced++;
                 break; // Only replace first allocation
             }
@@ -137,24 +153,31 @@ public static class PhysicsManagerMethodListOptimizer
         api = null;
     }
 
-    private static void ReplaceNewobjWithReusableList(List<CodeInstruction> codes, int index, Type listType, int slot)
+    private static void ReplaceNewobjWithReusableList(List<CodeInstruction> codes, int index, Type listType, MethodInfo getReusableListGeneric, int slot)
     {
-        var getTypeFromHandle = AccessTools.Method(typeof(Type), nameof(Type.GetTypeFromHandle));
-        var getList = AccessTools.Method(typeof(ReusableCollectionPool), nameof(ReusableCollectionPool.GetList));
+        var elementType = listType.GetGenericArguments()[0];
+        var getList = getReusableListGeneric.MakeGenericMethod(elementType);
 
         var original = codes[index];
-        var inst = new List<CodeInstruction>
-        {
-            new CodeInstruction(OpCodes.Ldtoken, listType),
-            new CodeInstruction(OpCodes.Call, getTypeFromHandle),
-            new CodeInstruction(OpCodes.Ldc_I4, slot),
-            new CodeInstruction(OpCodes.Call, getList),
-            new CodeInstruction(OpCodes.Castclass, listType)
-        };
+        var pushSlot = new CodeInstruction(OpCodes.Ldc_I4, slot);
+        pushSlot.labels.AddRange(original.labels);
+        pushSlot.blocks.AddRange(original.blocks);
 
-        inst[0].labels.AddRange(original.labels);
-        inst[0].blocks.AddRange(original.blocks);
-        codes[index] = inst[0];
-        codes.InsertRange(index + 1, inst.GetRange(1, inst.Count - 1));
+        codes[index] = pushSlot;
+        codes.Insert(index + 1, new CodeInstruction(OpCodes.Call, getList));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public static List<T> GetReusableList<T>(int slot)
+    {
+        if (!circuitFlag.IsActive)
+            return new List<T>();
+
+        if (Tungsten.Diagnostics.DiagPhysicsManagerMethodList.enabled)
+        {
+            Tungsten.Diagnostics.DiagPhysicsManagerMethodList.OnTick();
+            Tungsten.Diagnostics.DiagPhysicsManagerMethodList.OnAllocationAvoided();
+        }
+        return ReusableCollectionPool.GetList<T>(slot);
     }
 }

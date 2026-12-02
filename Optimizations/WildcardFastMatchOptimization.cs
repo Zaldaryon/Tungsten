@@ -18,6 +18,7 @@ namespace Tungsten.Optimizations;
 public static class WildcardFastMatchOptimization
 {
     private const string CircuitKey = "WildcardFastMatchOptimization";
+    private static readonly CircuitBreakerFlag circuitFlag = OptimizationRuntimeCircuitBreaker.GetFlag(CircuitKey);
     private const int MaxRegexCacheEntries = 2048;
     private const float CacheRetentionRatio = 0.75f;
 
@@ -65,7 +66,7 @@ public static class WildcardFastMatchOptimization
 
     public static bool FastMatch_Prefix(string needle, string haystack, ref bool __result)
     {
-        if (!OptimizationRuntimeCircuitBreaker.ShouldRun(CircuitKey))
+        if (!circuitFlag.IsActive)
             return true;
 
         if (disabled)

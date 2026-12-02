@@ -18,6 +18,7 @@ namespace Tungsten.Optimizations;
 public static class ServerMainLinqOptimizer
 {
     private const string CircuitKey = "ServerMainLinqOptimization";
+    private static readonly CircuitBreakerFlag circuitFlag = OptimizationRuntimeCircuitBreaker.GetFlag(CircuitKey);
     private static ICoreServerAPI api;
     
     // Compiled delegates for fast property access (no reflection overhead)
@@ -105,7 +106,7 @@ public static class ServerMainLinqOptimizer
 
     public static bool AllOnlinePlayers_Prefix(object __instance, ref IPlayer[] __result)
     {
-        if (!OptimizationRuntimeCircuitBreaker.ShouldRun(CircuitKey))
+        if (!circuitFlag.IsActive)
             return true;
 
         try
@@ -134,7 +135,7 @@ public static class ServerMainLinqOptimizer
 
     public static bool AllPlayers_Prefix(object __instance, ref IPlayer[] __result)
     {
-        if (!OptimizationRuntimeCircuitBreaker.ShouldRun(CircuitKey))
+        if (!circuitFlag.IsActive)
             return true;
 
         try

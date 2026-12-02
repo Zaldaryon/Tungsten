@@ -11,11 +11,11 @@ namespace Tungsten
     /// Eliminates LINQ iterator allocations in RecipeBase.MergeStacks (2 iterators/call)
     /// and RecipeBase.MatchWildcardIngredients (3 iterators/call).
     /// ~25-750 allocs/sec eliminated during active crafting.
-    /// Complements GridRecipeOptimizer which handles list allocations in MatchesShapeLess.
     /// </summary>
     public static class RecipeBaseLinqOptimizer
     {
         private const string CircuitKey = "RecipeBaseLinqOptimization";
+        private static readonly CircuitBreakerFlag circuitFlag = OptimizationRuntimeCircuitBreaker.GetFlag(CircuitKey);
 
         public static void Initialize(ICoreServerAPI api, Harmony harmony)
         {
@@ -53,7 +53,7 @@ namespace Tungsten
         /// </summary>
         public static bool MergeStacks_Prefix(ItemSlot[] slots, List<ItemStack> stacks)
         {
-            if (!OptimizationRuntimeCircuitBreaker.ShouldRun(CircuitKey))
+            if (!circuitFlag.IsActive)
                 return true;
 
             TungstenProfiler.Mark("tungsten-mergestacks");
@@ -93,7 +93,7 @@ namespace Tungsten
         /// </summary>
         public static bool MatchWildcardIngredients_Prefix(RecipeBase __instance, List<ItemStack> suppliedStacks, IRecipeIngredient[] ingredients, ref bool __result)
         {
-            if (!OptimizationRuntimeCircuitBreaker.ShouldRun(CircuitKey))
+            if (!circuitFlag.IsActive)
                 return true;
 
             TungstenProfiler.Mark("tungsten-matchwildcard");

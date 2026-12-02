@@ -222,47 +222,45 @@ namespace Tungsten
     }
 
     /// <summary>
-    /// Helper for managing ThreadLocal collections with capacity trimming.
-    /// v1.10.0: Simplified access-count based trimming (lower CPU overhead than timestamp checks).
-    /// v1.9.3: Fixed reflection overhead - now uses compiled expression trees.
+    /// Helper for managing ThreadLocal collections with low-overhead capacity trimming.
     /// </summary>
     public static class ThreadLocalHelper
     {
-        // Cached config values to avoid repeated lookups (updated on config reload)
-        private static int cachedTargetCapacity = 200;
-        private static int cachedTrimInterval = 5000;
-        private static bool cachedEnableTrimming = true;
-        private static bool cachedEnableLifecycleReset = true;
+        private static readonly CircuitBreakerFlag coreCircuitFlag =
+            OptimizationRuntimeCircuitBreaker.GetFlag("ThreadLocalCollectionReuseCore");
 
-        // v1.10.3: Track disposal state to prevent ObjectDisposedException during shutdown
+        // Cached config values (volatile for safe reads from physics and chunk worker threads)
+        private static volatile int cachedTargetCapacity = 200;
+        private static volatile int effectiveTrimThreshold = 400;
+        private static volatile int cachedTrimInterval = 5000;
+        private static volatile bool cachedEnableTrimming = true;
+        private static volatile bool cachedEnableLifecycleReset = true;
+
+        // Track disposal state to prevent ObjectDisposedException during shutdown
         private static volatile bool isDisposing = false;
         private static int fallbackLogGate = 0;
 
-        // v1.9.3: Compiled TrimExcess delegates for near-native performance
-        private static readonly Dictionary<Type, Delegate> trimExcessDelegates = new Dictionary<Type, Delegate>();
-        private static readonly Lock compileLock = new();
-
-        private class AccessCounter
-        {
-            public int Count;
-        }
+        // Sampled counters used only on the cold oversize-list path and Dictionary/HashSet trimming.
+        [ThreadStatic]
+        private static int oversizeListTrimCounter;
 
         [ThreadStatic]
-        private static AccessCounter threadAccessCounter;
+        private static int dictSetTrimCounter;
 
         public static void UpdateConfig(int targetCapacity, int trimInterval, bool enableTrimming, bool enableLifecycleReset)
         {
-            cachedTargetCapacity = targetCapacity;
-            cachedTrimInterval = trimInterval;
+            int clampedTarget = Math.Clamp(targetCapacity, 16, 1_000_000);
+            cachedTargetCapacity = clampedTarget;
+            cachedTrimInterval = trimInterval > 0 ? trimInterval : 5000;
             cachedEnableTrimming = enableTrimming;
+            effectiveTrimThreshold = enableTrimming ? clampedTarget * 2 : int.MaxValue;
             cachedEnableLifecycleReset = enableLifecycleReset;
         }
 
-        /// <summary>
-        /// v1.10.3: Check if ThreadLocal instances are being disposed.
-        /// </summary>
         public static bool IsDisposing => isDisposing;
         public static bool LifecycleResetEnabled => cachedEnableLifecycleReset;
+        internal static bool IsCoreCircuitActive => coreCircuitFlag.IsActive;
+        internal static int EffectiveTrimThreshold => effectiveTrimThreshold;
 
         /// <summary>
         /// Startup safety reset for the lifecycle disposal flag.
@@ -282,6 +280,7 @@ namespace Tungsten
             {
                 isDisposing = false;
                 fallbackLogGate = 0;
+                ReusableCollectionPool.RefreshFastPathState();
                 return true;
             }
             catch (Exception ex)
@@ -292,12 +291,13 @@ namespace Tungsten
         }
 
         /// <summary>
-        /// v1.10.3: Notify that ThreadLocal instances are being disposed.
-        /// Called by ThreadLocalRegistry before disposal to prevent race conditions.
+        /// Notify that ThreadLocal instances are being disposed.
+        /// Called by TungstenMod before disposal to prevent race conditions.
         /// </summary>
         public static void NotifyDisposing()
         {
             isDisposing = true;
+            ReusableCollectionPool.RefreshFastPathState();
         }
 
         /// <summary>
@@ -307,6 +307,7 @@ namespace Tungsten
         {
             isDisposing = true;
             OptimizationRuntimeCircuitBreaker.Disable("ThreadLocalCollectionReuseCore", reason, emitLog: false);
+            ReusableCollectionPool.RefreshFastPathState();
             if (Interlocked.CompareExchange(ref fallbackLogGate, 1, 0) == 0)
             {
                 TungstenMod.Instance?.Api?.Logger?.Warning(
@@ -315,44 +316,23 @@ namespace Tungsten
             }
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static List<T> GetAndClear<T>(ThreadLocal<List<T>> threadLocal)
         {
-            // v1.10.3: If disposing, return new list to avoid ObjectDisposedException during shutdown
-            if (isDisposing)
-                return new List<T>();
-            if (!OptimizationRuntimeCircuitBreaker.ShouldRun("ThreadLocalCollectionReuseCore"))
+            if (isDisposing || !coreCircuitFlag.IsActive)
                 return new List<T>();
 
-            try
-            {
-                var list = threadLocal.Value;
-                list.Clear();
-                if (cachedEnableTrimming)
-                    MaybeTrimCapacity(list);
-                return list;
-            }
-            catch (ObjectDisposedException)
-            {
-                // ThreadLocal was disposed during access - return new list as fallback
-                return new List<T>();
-            }
+            return GetAndClearCore(threadLocal);
         }
 
-        public static List<T> GetAndClearWithPeak<T>(ThreadLocal<List<T>> threadLocal, ref int peakCount)
+        private static List<T> GetAndClearCore<T>(ThreadLocal<List<T>> threadLocal)
         {
-            if (isDisposing)
-                return new List<T>();
-            if (!OptimizationRuntimeCircuitBreaker.ShouldRun("ThreadLocalCollectionReuseCore"))
-                return new List<T>();
-
             try
             {
                 var list = threadLocal.Value;
-                if (list.Count > peakCount)
-                    peakCount = list.Count;
                 list.Clear();
-                if (cachedEnableTrimming)
-                    MaybeTrimCapacity(list);
+                if (list.Capacity > effectiveTrimThreshold)
+                    TrimOversizeListSlow(list);
                 return list;
             }
             catch (ObjectDisposedException)
@@ -363,124 +343,78 @@ namespace Tungsten
 
         public static Dictionary<TKey, TValue> GetAndClear<TKey, TValue>(ThreadLocal<Dictionary<TKey, TValue>> threadLocal)
         {
-            // v1.10.3: If disposing, return new dictionary to avoid ObjectDisposedException during shutdown
-            if (isDisposing)
-                return new Dictionary<TKey, TValue>();
-            if (!OptimizationRuntimeCircuitBreaker.ShouldRun("ThreadLocalCollectionReuseCore"))
+            if (isDisposing || !coreCircuitFlag.IsActive)
                 return new Dictionary<TKey, TValue>();
 
             try
             {
                 var dict = threadLocal.Value;
                 dict.Clear();
-                if (cachedEnableTrimming)
-                    MaybeTrimCapacity(dict);
+                if (cachedEnableTrimming && ShouldTrimDictOrSet())
+                    dict.TrimExcess();
                 return dict;
             }
             catch (ObjectDisposedException)
             {
-                // ThreadLocal was disposed during access - return new dictionary as fallback
                 return new Dictionary<TKey, TValue>();
             }
         }
 
         public static HashSet<T> GetAndClear<T>(ThreadLocal<HashSet<T>> threadLocal)
         {
-            // v1.10.3: If disposing, return new hashset to avoid ObjectDisposedException during shutdown
-            if (isDisposing)
-                return new HashSet<T>();
-            if (!OptimizationRuntimeCircuitBreaker.ShouldRun("ThreadLocalCollectionReuseCore"))
+            if (isDisposing || !coreCircuitFlag.IsActive)
                 return new HashSet<T>();
 
             try
             {
                 var set = threadLocal.Value;
                 set.Clear();
-                if (cachedEnableTrimming)
-                    MaybeTrimCapacity(set);
+                if (cachedEnableTrimming && ShouldTrimDictOrSet())
+                    set.TrimExcess();
                 return set;
             }
             catch (ObjectDisposedException)
             {
-                // ThreadLocal was disposed during access - return new hashset as fallback
                 return new HashSet<T>();
-            }
-        }
-
-        private static bool ShouldCheckTrim()
-        {
-            if (threadAccessCounter == null)
-                threadAccessCounter = new AccessCounter();
-
-            if (++threadAccessCounter.Count >= cachedTrimInterval)
-            {
-                threadAccessCounter.Count = 0;
-                return true;
-            }
-            return false;
-        }
-
-        private static void MaybeTrimCapacity<T>(List<T> list)
-        {
-            if (ShouldCheckTrim() && list.Capacity > cachedTargetCapacity * 2)
-                list.TrimExcess();
-        }
-
-        private static void MaybeTrimCapacity<TKey, TValue>(Dictionary<TKey, TValue> dict)
-        {
-            if (ShouldCheckTrim() && dict.Count == 0)
-            {
-                var trimAction = GetOrCompileTrimExcess<Dictionary<TKey, TValue>>();
-                trimAction?.Invoke(dict);
-            }
-        }
-
-        private static void MaybeTrimCapacity<T>(HashSet<T> set)
-        {
-            if (ShouldCheckTrim() && set.Count == 0)
-            {
-                var trimAction = GetOrCompileTrimExcess<HashSet<T>>();
-                trimAction?.Invoke(set);
             }
         }
 
         public static void MaybeTrimList<T>(List<T> list)
         {
-            if (list == null || !cachedEnableTrimming)
-                return;
-
-            MaybeTrimCapacity(list);
+            if (list != null && list.Capacity > effectiveTrimThreshold)
+                TrimOversizeListSlow(list);
         }
 
-        private static Action<T> GetOrCompileTrimExcess<T>()
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        internal static void TrimOversizeListSlow<T>(List<T> list)
         {
-            var type = typeof(T);
-            
-            lock (compileLock)
+            // Sampled hysteresis avoids per-tick shrink/regrow thrashing on sustained workloads
+            // above the threshold, and shrinks to cachedTargetCapacity rather than 0.
+            if (++oversizeListTrimCounter >= cachedTrimInterval)
             {
-                if (trimExcessDelegates.TryGetValue(type, out var cached))
-                    return cached as Action<T>;
-
-                try
+                oversizeListTrimCounter = 0;
+                int target = cachedTargetCapacity;
+                if (list.Capacity > target && list.Count <= target)
                 {
-                    var trimMethod = type.GetMethod("TrimExcess", Type.EmptyTypes);
-                    if (trimMethod == null)
-                        return null;
-
-                    var param = System.Linq.Expressions.Expression.Parameter(type, "obj");
-                    var call = System.Linq.Expressions.Expression.Call(param, trimMethod);
-                    var lambda = System.Linq.Expressions.Expression.Lambda<Action<T>>(call, param);
-                    var compiled = lambda.Compile();
-
-                    trimExcessDelegates[type] = compiled;
-                    return compiled;
-                }
-                catch (Exception ex)
-                {
-                    TungstenMod.Instance?.Api?.Logger?.Debug($"[Tungsten] Failed to compile TrimExcess for {type.Name}: {ex.Message}");
-                    return null;
+                    list.Capacity = target;
                 }
             }
+        }
+
+        internal static void MaybeTrimHashSet<T>(HashSet<T> set)
+        {
+            if (cachedEnableTrimming && ShouldTrimDictOrSet())
+                set.TrimExcess();
+        }
+
+        private static bool ShouldTrimDictOrSet()
+        {
+            if (++dictSetTrimCounter >= cachedTrimInterval)
+            {
+                dictSetTrimCounter = 0;
+                return true;
+            }
+            return false;
         }
     }
 }

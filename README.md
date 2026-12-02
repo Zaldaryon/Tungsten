@@ -19,7 +19,7 @@ If you'd like to support my mods and need a server of your own, check out:
 - Keep black-box behavior equivalent to vanilla gameplay logic.
 - Fail safe: if optimization safety checks fail, fallback to vanilla-like paths.
 
-## Optimization Catalog (19)
+## Optimization Catalog (16)
 
 ### Core list reuse
 1. `EnableEntityListReuse`
@@ -32,27 +32,24 @@ If you'd like to support my mods and need a server of your own, check out:
 
 ### Gameplay/crafting/inventory
 6. `EnableEntitySimulationOptimization`
-7. `EnableCookingContainerOptimization`
-8. `EnableContainerOptimization`
-9. `EnableGridRecipeOptimization`
 
 ### Networking and server loop
-10. `EnableSendPlayerEntityDeathsOptimization`
-11. `EnablePhysicsManagerMethodListOptimization`
-12. `EnableServerMainLinqOptimization`
+7. `EnableSendPlayerEntityDeathsOptimization`
+8. `EnablePhysicsManagerMethodListOptimization`
+9. `EnableServerMainLinqOptimization`
 
 ### Registry and pattern matching
-13. `EnablePlaceholderOptimization`
-14. `EnableWildcardFastMatchOptimization`
+10. `EnablePlaceholderOptimization`
+11. `EnableWildcardFastMatchOptimization`
 
 ### Entity packets and recipe LINQ (v1.3.0)
-15. `EnableEntityDespawnPacketOptimization`
-16. `EnableRecipeBaseLinqOptimization`
+12. `EnableEntityDespawnPacketOptimization`
+13. `EnableRecipeBaseLinqOptimization`
 
 ### Broadcast, packets, and registry compaction (v1.3.1)
-17. `EnableBroadcastLinqOptimization`
-18. `EnableBulkEntityAttributesPacketOptimization`
-19. `EnableClassRegistryFrozenOptimization`
+14. `EnableBroadcastLinqOptimization`
+15. `EnableBulkEntityAttributesPacketOptimization`
+16. `EnableClassRegistryFrozenOptimization`
 
 ## Key Optimizations Summary
 - `PlaceholderOptimization`:
@@ -62,9 +59,6 @@ If you'd like to support my mods and need a server of your own, check out:
   - patches `WildcardUtil.fastMatch(string,string)`
   - compiled regex cache with LRU eviction for `@` patterns only
   - vanilla 1.22 handles `*` patterns optimally; Tungsten only adds compiled regex for `@`
-- `GridRecipeOptimization`:
-  - patches `RecipeBase.MatchesShapeLess` (moved from GridRecipe in 1.22)
-  - eliminates 2 list allocations per shapeless recipe match
 - `EntityDespawnPacketOptimization` (v1.3.0):
   - patches `ServerPackets.GetEntityDespawnPacket`
   - single-pass loop replacing 3x LINQ Select().ToArray() chains
@@ -82,6 +76,7 @@ If you'd like to support my mods and need a server of your own, check out:
   - reduces memory waste and improves cache locality for registry lookups
 
 ## Removed optimizations
+- **Removed** `EnableContainerOptimization`, `EnableCookingContainerOptimization`, and `EnableGridRecipeOptimization` - reusing single small temporary lists on methods that still allocate `.ToArray()`, `.Clone()`, or LINQ iterators cost more than vanilla allocation (e.g. `BEContainer.GetNonEmptyContentStacks` and `RecipeBase.MatchesShapeLess` were slower than vanilla) while pinning `ItemStack` references in thread-local lists between calls. Existing keys in `tungsten.json` are ignored and dropped the next time the config is saved.
 - **Removed** `EnablePropickReadingOptimization` - `GetBearingBlocksCached` was dead code in `OreBearingBlockQuantityRelative_Transpiler` (the loop hit `new HashSet<int>()` at IL index 0 and executed `break` before reaching `GetBearingBlocks()` at index 8), did reflection and `int` boxing per call, and keyed its cache only on dictionary `Count`. The remaining `HashSet<int>` reuse only ran on `DiscDepositGenerator.oreBearingBlockQuantityRelative`, which has a single on-demand call path (`DiscDepositGenerator.GetPropickReading`, invoked by `ItemProspectingPick.GenProbeResults`, saving ~336 B per deposit or ~10 KB per 3-block prospecting probe, and 0 calls in normal server ticks). Existing `EnablePropickReadingOptimization` and `EnableDepositGeneratorOptimization` keys in `tungsten.json` are ignored and removed the next time the config is saved.
 - **Removed** `EnableGetDropsListReuse` - reusing the two `List<ItemStack>` instances in `Block.GetDrops` had no reentrancy guard, so a modded `BlockBehavior.GetDrops` calling `GetDrops` on another block cleared the outer call's list and dropped earlier behaviors' items, while pinning the last dropped stacks in thread-local storage between calls. In 3-round interleaved Release microbenchmarks on 1.22.7, the patch was also slower than vanilla (median 366 ns vs 248 ns on tallgrass, 835 ns vs 712 ns on soil) to save 64 to 120 bytes per block break. An existing `EnableGetDropsListReuse` key in `tungsten.json` is ignored and removed the next time the config is saved.
 - **Removed** `EnablePhysicsManagerListOptimization` - reusing `PhysicsManager.ClientList` cleared and refilled the same list on the main thread while `physicsManagerHelper` could still be iterating it in `SendAttributesViaTCP` or `SendEntitySpawns`, causing `InvalidOperationException` or skipped clients. Vanilla allocates one small list per physics tick so off-thread sends read an unchanged snapshot. An existing key in `tungsten.json` is ignored and removed the next time the config is saved.

@@ -21,6 +21,7 @@ namespace Tungsten.Optimizations;
 public static class BulkEntityAttributesPacketOptimizer
 {
     private const string CircuitKey = "BulkEntityAttributesPacketOptimization";
+    private static readonly CircuitBreakerFlag circuitFlag = OptimizationRuntimeCircuitBreaker.GetFlag(CircuitKey);
     private static ICoreServerAPI api;
     private static volatile bool disabled;
     private static int disableLogGate;
@@ -131,7 +132,7 @@ public static class BulkEntityAttributesPacketOptimizer
 
     public static bool Prefix(object fullPackets, object partialPackets, ref object __result)
     {
-        if (disabled || !OptimizationRuntimeCircuitBreaker.ShouldRun(CircuitKey))
+        if (disabled || !circuitFlag.IsActive)
             return true;
 
         try

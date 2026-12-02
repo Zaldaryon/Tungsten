@@ -89,14 +89,34 @@ namespace Tungsten
 
         public static List<T> GetReusableDespawnList<T>()
         {
-            Diagnostics.DiagEntitySimulation.OnTick();
-            Diagnostics.DiagEntitySimulation.OnAllocationAvoided();
-            if (reusableDespawnList.Value == null)
-                reusableDespawnList.Value = new List<T>(100);
-            var list = (List<T>)reusableDespawnList.Value;
-            list.Clear();
-            ThreadLocalHelper.MaybeTrimList(list);
-            return list;
+            if (Diagnostics.DiagEntitySimulation.enabled)
+            {
+                Diagnostics.DiagEntitySimulation.OnTick();
+                Diagnostics.DiagEntitySimulation.OnAllocationAvoided();
+            }
+
+            if (ThreadLocalHelper.IsDisposing || reusableDespawnList == null)
+                return new List<T>();
+
+            try
+            {
+                if (reusableDespawnList.Value is not List<T> list)
+                {
+                    list = new List<T>(100);
+                    reusableDespawnList.Value = list;
+                }
+                else
+                {
+                    list.Clear();
+                    ThreadLocalHelper.MaybeTrimList(list);
+                }
+
+                return list;
+            }
+            catch (ObjectDisposedException)
+            {
+                return new List<T>();
+            }
         }
     }
 }

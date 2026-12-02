@@ -17,6 +17,7 @@ namespace Tungsten
     public static class EntityDespawnPacketOptimizer
     {
         private const string CircuitKey = "EntityDespawnPacketOptimization";
+        private static readonly CircuitBreakerFlag circuitFlag = OptimizationRuntimeCircuitBreaker.GetFlag(CircuitKey);
         private static volatile bool disabled;
         private static int disableLogGate;
 
@@ -34,7 +35,7 @@ namespace Tungsten
 
         public static bool GetEntityDespawnPacket_Prefix(List<EntityDespawn> despawns, ref Packet_Server __result)
         {
-            if (disabled || !OptimizationRuntimeCircuitBreaker.ShouldRun(CircuitKey))
+            if (disabled || !circuitFlag.IsActive)
                 return true;
 
             try

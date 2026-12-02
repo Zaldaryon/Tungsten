@@ -21,6 +21,7 @@ namespace Tungsten.Optimizations;
 public static class BroadcastLinqOptimizer
 {
     private const string CircuitKey = "BroadcastLinqOptimization";
+    private static readonly CircuitBreakerFlag circuitFlag = OptimizationRuntimeCircuitBreaker.GetFlag(CircuitKey);
     private static ICoreServerAPI api;
     private static volatile bool disabled;
     private static int disableLogGate;
@@ -188,7 +189,7 @@ public static class BroadcastLinqOptimizer
 
     public static bool BroadcastBytes_Prefix(object __instance, byte[] data, IServerPlayer[] skipPlayers)
     {
-        if (disabled || !OptimizationRuntimeCircuitBreaker.ShouldRun(CircuitKey))
+        if (disabled || !circuitFlag.IsActive)
             return true;
 
         IDictionary clientsDict;
@@ -229,7 +230,7 @@ public static class BroadcastLinqOptimizer
 
     public static bool BroadcastPacket_Prefix(object __instance, object packet, IServerPlayer[] skipPlayers)
     {
-        if (disabled || !OptimizationRuntimeCircuitBreaker.ShouldRun(CircuitKey))
+        if (disabled || !circuitFlag.IsActive)
             return true;
 
         IDictionary clientsDict;
@@ -281,7 +282,7 @@ public static class BroadcastLinqOptimizer
 
     public static bool BroadcastUdp_Prefix(object __instance, object data, IServerPlayer[] skipPlayers)
     {
-        if (disabled || !OptimizationRuntimeCircuitBreaker.ShouldRun(CircuitKey))
+        if (disabled || !circuitFlag.IsActive)
             return true;
 
         IDictionary clientsDict;

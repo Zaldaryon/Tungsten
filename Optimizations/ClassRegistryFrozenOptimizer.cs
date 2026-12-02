@@ -19,6 +19,7 @@ namespace Tungsten.Optimizations;
 public static class ClassRegistryFrozenOptimizer
 {
     private const string CircuitKey = "ClassRegistryFrozenOptimization";
+    private static readonly CircuitBreakerFlag circuitFlag = OptimizationRuntimeCircuitBreaker.GetFlag(CircuitKey);
     private static ICoreServerAPI api;
     private static volatile bool disabled;
     private static int disableLogGate;
@@ -31,7 +32,7 @@ public static class ClassRegistryFrozenOptimizer
 
     private static void OptimizeRegistries()
     {
-        if (disabled || !OptimizationRuntimeCircuitBreaker.ShouldRun(CircuitKey))
+        if (disabled || !circuitFlag.IsActive)
             return;
 
         try

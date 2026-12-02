@@ -9,9 +9,6 @@ public class TungstenConfig
     public bool EnableChunkLoadingOptimization { get; set; } = true;
     public bool EnableChunkUnloadingOptimization { get; set; } = true;
     public bool EnableEntitySimulationOptimization { get; set; } = true;
-    public bool EnableCookingContainerOptimization { get; set; } = true;
-    public bool EnableContainerOptimization { get; set; } = true;
-    public bool EnableGridRecipeOptimization { get; set; } = true;
     public bool EnableSendPlayerEntityDeathsOptimization { get; set; } = true;
     public bool EnablePlaceholderOptimization { get; set; } = true;
     public bool EnableWildcardFastMatchOptimization { get; set; } = true;

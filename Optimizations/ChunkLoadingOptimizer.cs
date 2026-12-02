@@ -18,7 +18,7 @@ namespace Tungsten
         {
             this.api = api;
 
-            ThreadLocalRegistry.Register(ref reusableRequestList, () => new List<long>(500));
+            ThreadLocalRegistry.Register(ref reusableRequestList, () => new List<long>(200));
         }
 
         public void CleanupOnFailure()
@@ -78,8 +78,11 @@ namespace Tungsten
                 {
                     if (ctor.DeclaringType == listLongType && ctor.GetParameters().Length == 0)
                     {
-                        codes[i] = new CodeInstruction(OpCodes.Call,
+                        var replacement = new CodeInstruction(OpCodes.Call,
                             AccessTools.Method(typeof(ChunkLoadingOptimizer), nameof(GetReusableRequestList)));
+                        replacement.labels.AddRange(codes[i].labels);
+                        replacement.blocks.AddRange(codes[i].blocks);
+                        codes[i] = replacement;
                         break;
                     }
                 }
@@ -122,8 +125,16 @@ namespace Tungsten
                 return instructions;
             }
 
-            int listSlot = 0;
-            int setSlot = 0;
+            var getListGeneric = typeof(ReusableCollectionPool)
+                .GetMethod(nameof(ReusableCollectionPool.GetList), 1, new[] { typeof(int) });
+            var getSetGeneric = typeof(ReusableCollectionPool)
+                .GetMethod(nameof(ReusableCollectionPool.GetHashSet), 1, new[] { typeof(int) });
+            if (getListGeneric == null || getSetGeneric == null)
+            {
+                TungstenMod.Instance?.Api?.Logger?.Warning(
+                    "[Tungsten] [ChunkLoadingOptimizer] deleteChunkColumns: Could not resolve ReusableCollectionPool methods. Optimization disabled.");
+                return instructions;
+            }
 
             for (int i = 0; i < codes.Count; i++)
             {
@@ -134,14 +145,16 @@ namespace Tungsten
                         ctor.DeclaringType.GetGenericTypeDefinition() == typeof(List<>) &&
                         ctor.GetParameters().Length == 0)
                     {
-                        ReplaceNewobjWithReusableList(codes, i, ctor.DeclaringType, listSlot++);
+                        ReplaceNewobjWithReusableCollection(codes, i, ctor.DeclaringType, getListGeneric, ReusableCollectionPool.AllocateSlot());
+                        i++;
                     }
                     else if (ctor.DeclaringType != null &&
                              ctor.DeclaringType.IsGenericType &&
                              ctor.DeclaringType.GetGenericTypeDefinition() == typeof(HashSet<>) &&
                              ctor.GetParameters().Length == 0)
                     {
-                        ReplaceNewobjWithReusableHashSet(codes, i, ctor.DeclaringType, setSlot++);
+                        ReplaceNewobjWithReusableCollection(codes, i, ctor.DeclaringType, getSetGeneric, ReusableCollectionPool.AllocateSlot());
+                        i++;
                     }
                 }
             }
@@ -151,51 +164,26 @@ namespace Tungsten
 
         public static List<long> GetReusableRequestList()
         {
-            Diagnostics.DiagChunkLoading.OnChunkProcessed();
-            Diagnostics.DiagChunkLoading.OnAllocationAvoided();
+            if (Diagnostics.DiagChunkLoading.enabled)
+            {
+                Diagnostics.DiagChunkLoading.OnChunkProcessed();
+                Diagnostics.DiagChunkLoading.OnAllocationAvoided();
+            }
             return ThreadLocalHelper.GetAndClear(reusableRequestList);
         }
 
-        private static void ReplaceNewobjWithReusableList(List<CodeInstruction> codes, int index, Type listType, int slot)
+        private static void ReplaceNewobjWithReusableCollection(List<CodeInstruction> codes, int index, Type collectionType, MethodInfo genericMethod, int slot)
         {
-            var getTypeFromHandle = AccessTools.Method(typeof(Type), nameof(Type.GetTypeFromHandle));
-            var getList = AccessTools.Method(typeof(ReusableCollectionPool), nameof(ReusableCollectionPool.GetList));
+            var elementType = collectionType.GetGenericArguments()[0];
+            var closedMethod = genericMethod.MakeGenericMethod(elementType);
 
             var original = codes[index];
-            var inst = new List<CodeInstruction>
-            {
-                new CodeInstruction(OpCodes.Ldtoken, listType),
-                new CodeInstruction(OpCodes.Call, getTypeFromHandle),
-                new CodeInstruction(OpCodes.Ldc_I4, slot),
-                new CodeInstruction(OpCodes.Call, getList),
-                new CodeInstruction(OpCodes.Castclass, listType)
-            };
+            var pushSlot = new CodeInstruction(OpCodes.Ldc_I4, slot);
+            pushSlot.labels.AddRange(original.labels);
+            pushSlot.blocks.AddRange(original.blocks);
 
-            inst[0].labels.AddRange(original.labels);
-            inst[0].blocks.AddRange(original.blocks);
-            codes[index] = inst[0];
-            codes.InsertRange(index + 1, inst.GetRange(1, inst.Count - 1));
-        }
-
-        private static void ReplaceNewobjWithReusableHashSet(List<CodeInstruction> codes, int index, Type setType, int slot)
-        {
-            var getTypeFromHandle = AccessTools.Method(typeof(Type), nameof(Type.GetTypeFromHandle));
-            var getSet = AccessTools.Method(typeof(ReusableCollectionPool), nameof(ReusableCollectionPool.GetHashSet));
-
-            var original = codes[index];
-            var inst = new List<CodeInstruction>
-            {
-                new CodeInstruction(OpCodes.Ldtoken, setType),
-                new CodeInstruction(OpCodes.Call, getTypeFromHandle),
-                new CodeInstruction(OpCodes.Ldc_I4, slot),
-                new CodeInstruction(OpCodes.Call, getSet),
-                new CodeInstruction(OpCodes.Castclass, setType)
-            };
-
-            inst[0].labels.AddRange(original.labels);
-            inst[0].blocks.AddRange(original.blocks);
-            codes[index] = inst[0];
-            codes.InsertRange(index + 1, inst.GetRange(1, inst.Count - 1));
+            codes[index] = pushSlot;
+            codes.Insert(index + 1, new CodeInstruction(OpCodes.Call, closedMethod));
         }
     }
 }

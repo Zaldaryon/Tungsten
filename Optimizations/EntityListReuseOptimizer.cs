@@ -21,10 +21,6 @@ public class EntityListReuseOptimizer
     private static ThreadLocal<List<long>> reusableEntityIdList;
     private static ThreadLocal<List<int>> reusableDespawnReasonList;
     private static ThreadLocal<List<int>> reusableDamageSourceList;
-    private static int despawnListPeak;
-    private static int entityIdListPeak;
-    private static int despawnReasonListPeak;
-    private static int damageSourceListPeak;
 
     public EntityListReuseOptimizer(ICoreServerAPI api)
     {
@@ -61,32 +57,17 @@ public class EntityListReuseOptimizer
         var tickEntitiesMethod = AccessTools.Method(entitySimulationType, "TickEntities");
         if (tickEntitiesMethod != null)
         {
-            var tickEntitiesPrefix = new HarmonyMethod(typeof(EntityListReuseOptimizer), nameof(TickEntities_Prefix));
             var tickEntitiesTranspiler = new HarmonyMethod(typeof(EntityListReuseOptimizer), nameof(TickEntities_Transpiler));
-            harmony.Patch(tickEntitiesMethod, prefix: tickEntitiesPrefix, transpiler: tickEntitiesTranspiler);
+            harmony.Patch(tickEntitiesMethod, transpiler: tickEntitiesTranspiler);
         }
 
         // Patch SendEntityDespawns method
         var sendEntityDespawnsMethod = AccessTools.Method(entitySimulationType, "SendEntityDespawns");
         if (sendEntityDespawnsMethod != null)
         {
-            var sendDespawnsPrefix = new HarmonyMethod(typeof(EntityListReuseOptimizer), nameof(SendEntityDespawns_Prefix));
             var sendDespawnsTranspiler = new HarmonyMethod(typeof(EntityListReuseOptimizer), nameof(SendEntityDespawns_Transpiler));
-            harmony.Patch(sendEntityDespawnsMethod, prefix: sendDespawnsPrefix, transpiler: sendDespawnsTranspiler);
+            harmony.Patch(sendEntityDespawnsMethod, transpiler: sendDespawnsTranspiler);
         }
-    }
-
-    // Clear the reusable list before TickEntities runs
-    // v1.10.0: Added capacity trimming to reduce memory footprint
-    // v1.10.1: Removed redundant GetConfig() call - if patch exists, optimization is enabled
-    public static void TickEntities_Prefix()
-    {
-        try
-        {
-            // v1.10.0: ThreadLocalHelper uses cached config (no parameters needed)
-            ThreadLocalHelper.GetAndClearWithPeak(reusableDespawnList, ref despawnListPeak);
-        }
-        catch { }
     }
 
     // Replace "new List<KeyValuePair<Entity, EntityDespawnData>>()" with our reusable list
@@ -104,12 +85,16 @@ public class EntityListReuseOptimizer
             {
                 var constructorInfo = codes[i].operand as ConstructorInfo;
                 if (constructorInfo != null &&
+                    constructorInfo.GetParameters().Length == 0 &&
                     constructorInfo.DeclaringType != null &&
                     constructorInfo.DeclaringType.IsGenericType &&
                     constructorInfo.DeclaringType.GetGenericTypeDefinition() == typeof(List<>) &&
                     constructorInfo.DeclaringType.GetGenericArguments()[0] == targetType)
                 {
-                    codes[i] = new CodeInstruction(OpCodes.Call, getReusableList);
+                    var replacement = new CodeInstruction(OpCodes.Call, getReusableList);
+                    replacement.labels.AddRange(codes[i].labels);
+                    replacement.blocks.AddRange(codes[i].blocks);
+                    codes[i] = replacement;
                     replacementCount++;
                 }
             }
@@ -131,21 +116,6 @@ public class EntityListReuseOptimizer
             yield return code;
     }
 
-    // Clear the reusable lists before SendEntityDespawns runs
-    // v1.10.0: Added capacity trimming to reduce memory footprint
-    // v1.10.1: Removed redundant GetConfig() call - if patch exists, optimization is enabled
-    public static void SendEntityDespawns_Prefix()
-    {
-        try
-        {
-            // v1.10.0: ThreadLocalHelper uses cached config (no parameters needed)
-            ThreadLocalHelper.GetAndClearWithPeak(reusableEntityIdList, ref entityIdListPeak);
-            ThreadLocalHelper.GetAndClearWithPeak(reusableDespawnReasonList, ref despawnReasonListPeak);
-            ThreadLocalHelper.GetAndClearWithPeak(reusableDamageSourceList, ref damageSourceListPeak);
-        }
-        catch { }
-    }
-
     // Replace the three list allocations in SendEntityDespawns using semantic analysis
     public static IEnumerable<CodeInstruction> SendEntityDespawns_Transpiler(IEnumerable<CodeInstruction> instructions)
     {
@@ -163,6 +133,7 @@ public class EntityListReuseOptimizer
             {
                 var constructorInfo = codes[i].operand as ConstructorInfo;
                 if (constructorInfo != null &&
+                    constructorInfo.GetParameters().Length == 0 &&
                     constructorInfo.DeclaringType != null &&
                     constructorInfo.DeclaringType.IsGenericType &&
                     constructorInfo.DeclaringType.GetGenericTypeDefinition() == typeof(List<>))
@@ -285,12 +256,20 @@ public class EntityListReuseOptimizer
         }
 
         // Step 6: Replace allocations based on semantic usage (not declaration order!)
-        codes[entityIdAlloc.allocIndex] = new CodeInstruction(OpCodes.Call, getEntityIdList);
-        codes[despawnReasonAlloc.allocIndex] = new CodeInstruction(OpCodes.Call, getDespawnReasonList);
-        codes[damageSourceAlloc.allocIndex] = new CodeInstruction(OpCodes.Call, getDamageSourceList);
+        ReplaceInstructionPreservingMetadata(codes, entityIdAlloc.allocIndex, getEntityIdList);
+        ReplaceInstructionPreservingMetadata(codes, despawnReasonAlloc.allocIndex, getDespawnReasonList);
+        ReplaceInstructionPreservingMetadata(codes, damageSourceAlloc.allocIndex, getDamageSourceList);
 
         foreach (var code in codes)
             yield return code;
+    }
+
+    private static void ReplaceInstructionPreservingMetadata(List<CodeInstruction> codes, int index, MethodInfo method)
+    {
+        var replacement = new CodeInstruction(OpCodes.Call, method);
+        replacement.labels.AddRange(codes[index].labels);
+        replacement.blocks.AddRange(codes[index].blocks);
+        codes[index] = replacement;
     }
 
     // Helper to find which local variable is loaded before ToArray() call
@@ -355,43 +334,29 @@ public class EntityListReuseOptimizer
 
     public static List<KeyValuePair<Entity, EntityDespawnData>> GetReusableDespawnList()
     {
-        DiagEntityListReuse.OnReuse();
-        var list = reusableDespawnList.Value;
-        list.Clear();
-        EnsureCapacity(list, despawnListPeak);
-        return list;
+        if (DiagEntityListReuse.enabled)
+            DiagEntityListReuse.OnReuse();
+        return ThreadLocalHelper.GetAndClear(reusableDespawnList);
     }
 
     public static List<long> GetReusableEntityIdList()
     {
-        DiagEntityListReuse.OnReuse();
-        var list = reusableEntityIdList.Value;
-        list.Clear();
-        EnsureCapacity(list, entityIdListPeak);
-        return list;
+        if (DiagEntityListReuse.enabled)
+            DiagEntityListReuse.OnReuse();
+        return ThreadLocalHelper.GetAndClear(reusableEntityIdList);
     }
 
     public static List<int> GetReusableDespawnReasonList()
     {
-        DiagEntityListReuse.OnReuse();
-        var list = reusableDespawnReasonList.Value;
-        list.Clear();
-        EnsureCapacity(list, despawnReasonListPeak);
-        return list;
+        if (DiagEntityListReuse.enabled)
+            DiagEntityListReuse.OnReuse();
+        return ThreadLocalHelper.GetAndClear(reusableDespawnReasonList);
     }
 
     public static List<int> GetReusableDamageSourceList()
     {
-        DiagEntityListReuse.OnReuse();
-        var list = reusableDamageSourceList.Value;
-        list.Clear();
-        EnsureCapacity(list, damageSourceListPeak);
-        return list;
-    }
-
-    private static void EnsureCapacity<T>(List<T> list, int peakCount)
-    {
-        if (peakCount > 0 && list.Capacity < peakCount)
-            list.EnsureCapacity(peakCount);
+        if (DiagEntityListReuse.enabled)
+            DiagEntityListReuse.OnReuse();
+        return ThreadLocalHelper.GetAndClear(reusableDamageSourceList);
     }
 }

@@ -15,6 +15,7 @@ namespace Tungsten.Optimizations;
 public static class PlaceholderOptimization
 {
     private const string CircuitKey = "PlaceholderOptimization";
+    private static readonly CircuitBreakerFlag circuitFlag = OptimizationRuntimeCircuitBreaker.GetFlag(CircuitKey);
     private const int SelfCheckCallBudget = 128;
 
     private static ICoreServerAPI api;
@@ -53,7 +54,7 @@ public static class PlaceholderOptimization
 
     public static bool FillPlaceHolder_Prefix(string input, OrderedDictionary<string, string> searchReplace, ref string __result)
     {
-        if (!OptimizationRuntimeCircuitBreaker.ShouldRun(CircuitKey))
+        if (!circuitFlag.IsActive)
             return true;
 
         if (disabled)
