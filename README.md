@@ -97,14 +97,14 @@ If you'd like to support my mods and need a server of your own, check out:
   - P1 `EnableThreadLocalLifecycleReset`: startup reset; fallback to vanilla allocations if reset fails.
   - P2 `EnableReusableCollectionPoolConcurrentOptimization`: concurrent pool path reset; fallback if reset fails.
   - P3 `EnableReusableCollectionPoolConstructorCacheOptimization`: constructor-cache reset; fallback to `Activator` path if reset fails.
-  - P4 `EnableUnifiedRuntimeCircuitBreaker`: global runtime breaker reset; auto-disabled if reset fails.
-  - P9 `EnableIlSignatureManifestValidation`: validates IL hashes before patching; auto-disables affected optimizations on mismatch.
-  - P10 `EnableBenchmarkHarness`: starts benchmark session only when healthy.
+  - P4 `EnableUnifiedRuntimeCircuitBreaker`: global runtime breaker reset; disabled in memory if reset fails.
+  - P9 `EnableIlSignatureManifestValidation`: validates token-independent canonical IL signatures for all patched targets before patching; skips mismatched optimizations in memory without modifying `tungsten.json`.
+  - P10 `EnableBenchmarkHarness`: starts benchmark session only when healthy; leaves harness inactive in memory if startup fails without modifying `tungsten.json`.
 
 ### Runtime safety
 - Runtime exceptions in integrated optimization keys degrade to vanilla-safe paths.
 - Circuit-breaker status is visible in `/tungsten`.
-- Benchmark harness failure auto-disables harness and preserves gameplay behavior.
+- Benchmark harness failure stops the harness in memory without modifying `tungsten.json` and preserves gameplay behavior.
 
 ## Installation
 1. Build/package or obtain `Tungsten.zip`.
@@ -153,7 +153,7 @@ If you'd like to support my mods and need a server of your own, check out:
 - `/tungsten reload` reloads config and applies runtime-safe settings.
 - `/tungsten stats [on|off]` shows/toggles advanced monitoring.
 - `/tungsten health` shows multi-mod patch conflicts and event handler counts.
-- `/tungsten manifest` dumps current IL signature hashes to server log.
+- `/tungsten manifest` dumps current token-independent canonical IL signatures to the server log.
 - `/tungsten benchmarkharness [on|off]` controls benchmark harness.
 - `/tungsten frameprofiler on|off [thresholdMs]` controls vanilla frame profiler integration.
 

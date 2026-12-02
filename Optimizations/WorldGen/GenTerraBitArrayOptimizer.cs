@@ -86,7 +86,7 @@ namespace Tungsten
             }
 
             // Patch generate() - catches Phase 4 get_Item calls (sequential reads after Parallel.For)
-            var generateMethod = AccessTools.Method(genTerraType, "generate");
+            var generateMethod = ResolveGenerateMethod(genTerraType);
             if (generateMethod == null)
             {
                 api.Logger.Warning("[Tungsten] [GenTerraBitArray] generate() method not found");
@@ -97,40 +97,98 @@ namespace Tungsten
                 transpiler: new HarmonyMethod(typeof(GenTerraBitArrayOptimizer), nameof(ReplaceBitArrayOps_Transpiler)));
 
             // Patch the Parallel.For lambda - catches SetAll + set_Item (the hot path, ~400K ops/chunk)
-            // Strategy: find any nested type method that contains BitArray.SetAll or set_Item calls.
-            // This is robust against different compiler naming conventions.
-            var setAllMethodInfo = AccessTools.Method(typeof(BitArray), "SetAll", new[] { typeof(bool) });
-            var setItemMethodInfo = AccessTools.Method(typeof(BitArray), "set_Item", new[] { typeof(int), typeof(bool) });
-
-            int lambdaPatched = 0;
-            foreach (var nestedType in genTerraType.GetNestedTypes(BindingFlags.NonPublic | BindingFlags.Public))
-            {
-                foreach (var method in nestedType.GetMethods(BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static))
-                {
-                    try
-                    {
-                        var body = method.GetMethodBody();
-                        if (body == null) continue;
-                    }
-                    catch { continue; }
-
-                    // Check if this method's IL references BitArray methods
-                    if (!MethodCallsBitArrayOps(method, setAllMethodInfo, setItemMethodInfo)) continue;
-
-                    harmony.Patch(method,
-                        transpiler: new HarmonyMethod(typeof(GenTerraBitArrayOptimizer), nameof(ReplaceBitArrayOps_Transpiler)));
-                    lambdaPatched++;
-                }
-            }
-
-            if (lambdaPatched == 0)
+            var parallelLambda = ResolveParallelLambda(genTerraType);
+            if (parallelLambda == null)
             {
                 api.Logger.Warning("[Tungsten] [GenTerraBitArray] Parallel.For lambda not found. Only Phase 4 reads patched.");
             }
             else
             {
-                api.Logger.Notification($"[Tungsten] [GenTerraBitArray] Patched generate() + {lambdaPatched} lambda(s)");
+                harmony.Patch(parallelLambda,
+                    transpiler: new HarmonyMethod(typeof(GenTerraBitArrayOptimizer), nameof(ReplaceBitArrayOps_Transpiler)));
+                api.Logger.Notification("[Tungsten] [GenTerraBitArray] Patched generate() + 1 lambda(s)");
             }
+        }
+
+        internal static MethodInfo ResolveGenerateMethod(Type genTerraType)
+        {
+            if (genTerraType == null)
+                return null;
+
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic |
+                                       BindingFlags.Instance | BindingFlags.Static |
+                                       BindingFlags.DeclaredOnly;
+
+            MethodInfo found = null;
+            int matches = 0;
+
+            foreach (var method in genTerraType.GetMethods(flags))
+            {
+                if (!string.Equals(method.Name, "generate", StringComparison.Ordinal))
+                    continue;
+
+                var parameters = method.GetParameters();
+                if (parameters.Length != 4)
+                    continue;
+
+                string p0 = parameters[0].ParameterType.FullName ?? parameters[0].ParameterType.Name;
+                string p1 = parameters[1].ParameterType.FullName ?? parameters[1].ParameterType.Name;
+                string p2 = parameters[2].ParameterType.FullName ?? parameters[2].ParameterType.Name;
+                string p3 = parameters[3].ParameterType.FullName ?? parameters[3].ParameterType.Name;
+
+                if (p0.Contains("IServerChunk[]", StringComparison.Ordinal) &&
+                    p1.Contains("System.Int32", StringComparison.Ordinal) &&
+                    p2.Contains("System.Int32", StringComparison.Ordinal) &&
+                    p3.Contains("System.Boolean", StringComparison.Ordinal))
+                {
+                    found = method;
+                    matches++;
+                }
+            }
+
+            return matches == 1 ? found : null;
+        }
+
+        internal static MethodInfo ResolveParallelLambda(Type genTerraType)
+        {
+            if (genTerraType == null)
+                return null;
+
+            var setAllMethodInfo = AccessTools.Method(typeof(BitArray), "SetAll", new[] { typeof(bool) });
+            var setItemMethodInfo = AccessTools.Method(typeof(BitArray), "set_Item", new[] { typeof(int), typeof(bool) });
+            if (setAllMethodInfo == null || setItemMethodInfo == null)
+                return null;
+
+            const BindingFlags methodFlags = BindingFlags.NonPublic | BindingFlags.Public |
+                                             BindingFlags.Instance | BindingFlags.Static |
+                                             BindingFlags.DeclaredOnly;
+
+            MethodInfo found = null;
+            int matches = 0;
+
+            foreach (var nestedType in genTerraType.GetNestedTypes(BindingFlags.NonPublic | BindingFlags.Public))
+            {
+                foreach (var method in nestedType.GetMethods(methodFlags))
+                {
+                    try
+                    {
+                        if (method.GetMethodBody() == null)
+                            continue;
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+
+                    if (!MethodCallsBitArrayOps(method, setAllMethodInfo, setItemMethodInfo))
+                        continue;
+
+                    found = method;
+                    matches++;
+                }
+            }
+
+            return matches == 1 ? found : null;
         }
 
         /// <summary>
@@ -311,7 +369,7 @@ namespace Tungsten
                 var instructions = PatchProcessor.GetOriginalInstructions(method);
                 foreach (var instr in instructions)
                 {
-                    if (instr.operand is MethodInfo called && (called == setAll || called == setItem))
+                    if (instr.opcode == OpCodes.Callvirt && instr.operand is MethodInfo called && (called == setAll || called == setItem))
                         return true;
                 }
             }

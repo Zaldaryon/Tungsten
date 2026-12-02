@@ -49,6 +49,11 @@ public class EntityListReuseOptimizer
 
     public static bool TickEntitiesPatched => tickEntitiesPatched;
 
+    public static void ResetState()
+    {
+        tickEntitiesPatched = false;
+    }
+
     public void ApplyPatches(Harmony harmony)
     {
         var entitySimulationType = AccessTools.TypeByName("Vintagestory.Server.ServerSystemEntitySimulation");
