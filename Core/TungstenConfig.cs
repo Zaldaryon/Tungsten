@@ -1,5 +1,3 @@
-using Newtonsoft.Json;
-
 namespace Tungsten;
 
 public class TungstenConfig
@@ -14,12 +12,6 @@ public class TungstenConfig
     public bool EnableCookingContainerOptimization { get; set; } = true;
     public bool EnableContainerOptimization { get; set; } = true;
     public bool EnableGridRecipeOptimization { get; set; } = true;
-    public bool EnablePropickReadingOptimization { get; set; } = true;
-
-    // Migration: old config field name → new field
-    [JsonProperty("EnableDepositGeneratorOptimization")]
-    private bool? _legacyDepositGenerator { set { if (value.HasValue) EnablePropickReadingOptimization = value.Value; } }
-
     public bool EnableSendPlayerEntityDeathsOptimization { get; set; } = true;
     public bool EnablePlaceholderOptimization { get; set; } = true;
     public bool EnableWildcardFastMatchOptimization { get; set; } = true;

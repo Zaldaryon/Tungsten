@@ -23,7 +23,6 @@ namespace Tungsten
                 ["cookingcontaineroptimization"] = (c, v) => c.EnableCookingContainerOptimization = v,
                 ["containeroptimization"] = (c, v) => c.EnableContainerOptimization = v,
                 ["gridrecipeoptimization"] = (c, v) => c.EnableGridRecipeOptimization = v,
-                ["propickreadingoptimization"] = (c, v) => c.EnablePropickReadingOptimization = v,
                 ["sendplayerentitydeathsoptimization"] = (c, v) => c.EnableSendPlayerEntityDeathsOptimization = v,
                 ["physicsmanagermethodlistoptimization"] = (c, v) => c.EnablePhysicsManagerMethodListOptimization = v,
                 ["servermainlinqoptimization"] = (c, v) => c.EnableServerMainLinqOptimization = v,
@@ -43,8 +42,7 @@ namespace Tungsten
                 ["genterrazeroallocoptimization"] = (c, v) => c.EnableGenTerraZeroAllocOptimization = v,
                 ["genterrabitarrayoptimization"] = (c, v) => c.EnableGenTerraBitArrayOptimization = v,
                 ["genterranativenoiseoptimization"] = (c, v) => c.EnableGenTerraNativeNoiseOptimization = v,
-                ["capacitytrimming"] = (c, v) => c.EnableCapacityTrimming = v,
-                ["depositgeneratoroptimization"] = (c, v) => c.EnablePropickReadingOptimization = v
+                ["capacitytrimming"] = (c, v) => c.EnableCapacityTrimming = v
             };
 
         public TungstenCommand(TungstenMod mod, TungstenConfig config)
@@ -248,7 +246,6 @@ namespace Tungsten
             config.EnableCookingContainerOptimization = enable;
             config.EnableContainerOptimization = enable;
             config.EnableGridRecipeOptimization = enable;
-            config.EnablePropickReadingOptimization = enable;
             config.EnableSendPlayerEntityDeathsOptimization = enable;
             config.EnablePhysicsManagerMethodListOptimization = enable;
             config.EnableServerMainLinqOptimization = enable;
@@ -333,8 +330,7 @@ namespace Tungsten
             status.Append("entitysimulationoptimization: ").Append(config.EnableEntitySimulationOptimization ? "ON" : "OFF").AppendLine();
             status.Append("cookingcontaineroptimization: ").Append(config.EnableCookingContainerOptimization ? "ON" : "OFF").Append(" | ");
             status.Append("containeroptimization: ").Append(config.EnableContainerOptimization ? "ON" : "OFF").AppendLine();
-            status.Append("gridrecipeoptimization: ").Append(config.EnableGridRecipeOptimization ? "ON" : "OFF").Append(" | ");
-            status.Append("propickreadingoptimization: ").Append(config.EnablePropickReadingOptimization ? "ON" : "OFF").AppendLine();
+            status.Append("gridrecipeoptimization: ").Append(config.EnableGridRecipeOptimization ? "ON" : "OFF").AppendLine();
             status.Append("sendplayerentitydeathsoptimization: ").Append(config.EnableSendPlayerEntityDeathsOptimization ? "ON" : "OFF").AppendLine();
             status.Append("physicsmanagermethodlistoptimization: ").Append(config.EnablePhysicsManagerMethodListOptimization ? "ON" : "OFF").Append(" | ");
             status.Append("servermainlinqoptimization: ").Append(config.EnableServerMainLinqOptimization ? "ON" : "OFF").AppendLine();
