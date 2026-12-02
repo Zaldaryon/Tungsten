@@ -12,6 +12,7 @@ namespace Tungsten
     public class EventManagerListOptimizer
     {
         private const string CircuitKey = "EventManagerListOptimization";
+        private static readonly CircuitBreakerFlag circuitFlag = OptimizationRuntimeCircuitBreaker.GetFlag(CircuitKey);
 
         private static ThreadLocal<List<BlockPos>> reusableBlockPosList;
         private static volatile bool disabled;
@@ -105,11 +106,14 @@ namespace Tungsten
                 if (codes[i].opcode == OpCodes.Newobj && codes[i].operand is ConstructorInfo ctor &&
                     ctor == listConstructor)
                 {
-                    // Replace with call to GetReusableList
-                    codes[i] = new CodeInstruction(
+                    // Replace with call to GetReusableList while preserving labels and exception blocks
+                    var replacement = new CodeInstruction(
                         OpCodes.Call,
                         AccessTools.Method(typeof(EventManagerListOptimizer), nameof(GetReusableList))
                     );
+                    replacement.labels.AddRange(codes[i].labels);
+                    replacement.blocks.AddRange(codes[i].blocks);
+                    codes[i] = replacement;
                     break;
                 }
             }
@@ -119,7 +123,12 @@ namespace Tungsten
 
         public static List<BlockPos> GetReusableList(IEnumerable<BlockPos> source)
         {
-            Diagnostics.DiagEventManagerListReuse.OnReuse();
+            if (disabled || !circuitFlag.IsActive)
+                return new List<BlockPos>(source);
+
+            if (Diagnostics.DiagEventManagerListReuse.enabled)
+                Diagnostics.DiagEventManagerListReuse.OnReuse();
+
             // v1.10.0: ThreadLocalHelper uses cached config (no GetConfig() call needed)
             var list = ThreadLocalHelper.GetAndClear(reusableBlockPosList);
 
@@ -131,13 +140,18 @@ namespace Tungsten
         {
             disabled = false;
             patchFailureCount = 0;
-            ThreadLocalRegistry.Unregister(reusableBlockPosList);
-            
-            // v1.10.3: Clear list to prevent memory leak on reload
-            if (reusableBlockPosList != null && reusableBlockPosList.IsValueCreated)
+
+            // Clear current thread's list before ThreadLocalRegistry.DisposeAll() disposes it
+            try
             {
-                reusableBlockPosList.Value.Clear();
-                reusableBlockPosList.Value.TrimExcess();
+                if (reusableBlockPosList != null && reusableBlockPosList.IsValueCreated)
+                {
+                    reusableBlockPosList.Value.Clear();
+                    reusableBlockPosList.Value.TrimExcess();
+                }
+            }
+            catch (ObjectDisposedException)
+            {
             }
         }
 
@@ -146,7 +160,7 @@ namespace Tungsten
             if (disabled)
                 return "degraded";
 
-            if (!OptimizationRuntimeCircuitBreaker.ShouldRun(CircuitKey))
+            if (!circuitFlag.IsActive)
                 return "disabled by circuit-breaker";
 
             return "active";

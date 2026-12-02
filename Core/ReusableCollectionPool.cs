@@ -2,29 +2,27 @@ using System;
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Linq.Expressions;
+using System.Runtime.CompilerServices;
 using System.Threading;
-using Tungsten.Diagnostics;
 
 namespace Tungsten
 {
     /// <summary>
-    /// Reuses List<T> and HashSet<T> instances without compile-time dependency on T.
-    /// Uses ThreadLocal storage to keep per-thread safety and supports multiple slots per type
-    /// to avoid aliasing when the same method needs multiple lists of the same type.
+    /// Reuses List&lt;T&gt; and HashSet&lt;T&gt; instances per thread with dedicated slot IDs.
+    /// Uses a single non-generic [ThreadStatic] ThreadSlotBag (direct TLS offset, zero generic
+    /// TLS runtime helper) and a single volatile activeGeneration sentinel (-1 when disabled or
+    /// disposing) for fast-path reuse.
     /// </summary>
     public static class ReusableCollectionPool
     {
-        private static readonly Lock lockObj = new();
-        private static readonly Dictionary<(Type type, int slot), ThreadLocal<object>> listPoolsLegacy = new Dictionary<(Type, int), ThreadLocal<object>>();
-        private static readonly Dictionary<(Type type, int slot), ThreadLocal<object>> setPoolsLegacy = new Dictionary<(Type, int), ThreadLocal<object>>();
-        private static readonly Dictionary<Type, Action<object>> clearActionsLegacy = new Dictionary<Type, Action<object>>();
+        private const int MaxSlots = 64;
+        private const int DynamicSlotStart = 16;
 
-        private static readonly ConcurrentDictionary<(Type type, int slot), Lazy<ThreadLocal<object>>> listPoolsConcurrent = new();
-        private static readonly ConcurrentDictionary<(Type type, int slot), Lazy<ThreadLocal<object>>> setPoolsConcurrent = new();
-        private static readonly ConcurrentDictionary<Type, ClearActionEntry> clearActionsConcurrent = new();
-        private static readonly ConcurrentDictionary<Type, ConstructorFactoryEntry> constructorFactoriesConcurrent = new();
-        private static readonly ConcurrentDictionary<Type, AddActionEntry> addActionsConcurrent = new();
+        private static readonly Lock stateLock = new();
+        private static readonly CircuitBreakerFlag concurrentCircuitFlag =
+            OptimizationRuntimeCircuitBreaker.GetFlag("ReusableCollectionPoolConcurrentOptimization");
+        private static readonly CircuitBreakerFlag ctorCacheCircuitFlag =
+            OptimizationRuntimeCircuitBreaker.GetFlag("ReusableCollectionPoolConstructorCacheOptimization");
 
         private static volatile bool cachedEnableConcurrentHotPath = true;
         private static volatile bool cachedEnableConstructorCache = true;
@@ -33,34 +31,62 @@ namespace Tungsten
         private static int fallbackLogGate = 0;
         private static int constructorFallbackLogGate = 0;
 
-        private sealed class ClearActionEntry
+        // Monotonic generation incremented on ClearAll() and startup reset; activeGeneration holds
+        // poolGeneration while fast-path pooling is active, or -1 when disabled / disposing.
+        private static int poolGeneration = 0;
+        private static volatile int activeGeneration = 0;
+        private static int nextDynamicSlot = DynamicSlotStart;
+
+        private sealed class ThreadSlotBag
         {
-            public bool HasClear;
-            public Action<object> Action;
+            public readonly object[] Slots = new object[MaxSlots];
+            public int Generation;
         }
 
-        private sealed class ConstructorFactoryEntry
+        // Non-generic [ThreadStatic] gets a direct fixed TLS offset in CoreCLR (no generic helper call).
+        [ThreadStatic] private static ThreadSlotBag currentBag;
+
+        /// <summary>
+        /// Reserves a unique slot index for a transpiled call site so distinct optimizers never alias.
+        /// Falls back cleanly to unpooled allocation if MaxSlots is exceeded.
+        /// </summary>
+        public static int AllocateSlot()
         {
-            public bool HasFactory;
-            public Func<object> Factory;
+            lock (stateLock)
+            {
+                if (nextDynamicSlot >= MaxSlots)
+                    return -1;
+
+                return nextDynamicSlot++;
+            }
         }
 
-        private sealed class AddActionEntry
+        internal static void RefreshFastPathState()
         {
-            public bool HasAdd;
-            public Action<object, object> Action;
-            public System.Reflection.MethodInfo Method;
+            lock (stateLock)
+            {
+                bool active = !ThreadLocalHelper.IsDisposing &&
+                              ThreadLocalHelper.IsCoreCircuitActive &&
+                              cachedEnableConcurrentHotPath &&
+                              concurrentCircuitFlag.IsActive &&
+                              !vanillaFallbackActive;
+                activeGeneration = active ? poolGeneration : -1;
+            }
         }
 
         public static void UpdateConfig(bool enableConcurrentHotPath, bool enableConstructorCacheOptimization)
         {
-            cachedEnableConcurrentHotPath = enableConcurrentHotPath;
-            cachedEnableConstructorCache = enableConstructorCacheOptimization;
+            lock (stateLock)
+            {
+                cachedEnableConcurrentHotPath = enableConcurrentHotPath;
+                cachedEnableConstructorCache = enableConstructorCacheOptimization;
+            }
+            RefreshFastPathState();
         }
 
         public static bool IsConcurrentHotPathEnabled => cachedEnableConcurrentHotPath && !vanillaFallbackActive;
         public static bool IsVanillaFallbackActive => vanillaFallbackActive;
-        public static bool IsConstructorCacheEnabled => cachedEnableConstructorCache && !constructorFallbackActive;
+        public static bool IsConstructorCacheEnabled => cachedEnableConstructorCache && !constructorFallbackActive && ctorCacheCircuitFlag.IsActive;
         public static bool IsConstructorCacheFallbackActive => constructorFallbackActive;
 
         public static bool TryResetRuntimeState()
@@ -75,8 +101,14 @@ namespace Tungsten
 
             try
             {
-                vanillaFallbackActive = false;
-                fallbackLogGate = 0;
+                lock (stateLock)
+                {
+                    vanillaFallbackActive = false;
+                    fallbackLogGate = 0;
+                    poolGeneration = (poolGeneration + 1) & int.MaxValue;
+                    nextDynamicSlot = DynamicSlotStart;
+                }
+                RefreshFastPathState();
                 return true;
             }
             catch (Exception ex)
@@ -98,8 +130,11 @@ namespace Tungsten
 
             try
             {
-                constructorFallbackActive = false;
-                constructorFallbackLogGate = 0;
+                lock (stateLock)
+                {
+                    constructorFallbackActive = false;
+                    constructorFallbackLogGate = 0;
+                }
                 return true;
             }
             catch (Exception ex)
@@ -111,7 +146,11 @@ namespace Tungsten
 
         public static void ForceVanillaFallback(string reason)
         {
-            vanillaFallbackActive = true;
+            lock (stateLock)
+            {
+                vanillaFallbackActive = true;
+                activeGeneration = -1;
+            }
             OptimizationRuntimeCircuitBreaker.Disable("ReusableCollectionPoolConcurrentOptimization", reason, emitLog: false);
             if (Interlocked.CompareExchange(ref fallbackLogGate, 1, 0) == 0)
             {
@@ -123,7 +162,10 @@ namespace Tungsten
 
         public static void ForceConstructorCacheFallback(string reason)
         {
-            constructorFallbackActive = true;
+            lock (stateLock)
+            {
+                constructorFallbackActive = true;
+            }
             OptimizationRuntimeCircuitBreaker.Disable("ReusableCollectionPoolConstructorCacheOptimization", reason, emitLog: false);
             if (Interlocked.CompareExchange(ref constructorFallbackLogGate, 1, 0) == 0)
             {
@@ -133,386 +175,118 @@ namespace Tungsten
             }
         }
 
-        public static object GetList(Type listType, int slot)
+        /// <summary>
+        /// Direct non-generic TLS reusable list lookup for a thread and slot index.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static List<T> GetList<T>(int slot)
         {
-            if (listType == null) throw new ArgumentNullException(nameof(listType));
+            int gen = activeGeneration;
+            ThreadSlotBag bag = currentBag;
+            if (bag == null || bag.Generation != gen || (uint)slot >= MaxSlots)
+                return GetListSlow<T>(slot, gen);
 
-            DiagPhysicsManagerMethodList.OnTick();
-            DiagPhysicsManagerMethodList.OnAllocationAvoided();
+            if (bag.Slots[slot] is not List<T> list)
+                return GetListSlow<T>(slot, gen);
 
-            if (ThreadLocalHelper.IsDisposing)
-                return Activator.CreateInstance(listType);
-
-            if (!cachedEnableConcurrentHotPath)
-                return GetListLegacy(listType, slot);
-
-            if (!OptimizationRuntimeCircuitBreaker.ShouldRun("ReusableCollectionPoolConcurrentOptimization"))
-                return Activator.CreateInstance(listType);
-
-            if (vanillaFallbackActive)
-                return Activator.CreateInstance(listType);
-
-            try
-            {
-                var tl = GetOrCreateConcurrent(listPoolsConcurrent, listType, slot);
-                object list = tl.Value;
-                if (list == null)
-                {
-                    list = CreateInstance(listType);
-                    tl.Value = list;
-                }
-                else
-                {
-                    if (list is IList ilist)
-                    {
-                        ilist.Clear();
-                    }
-                    else
-                    {
-                        GetClearActionConcurrent(listType)?.Invoke(list);
-                    }
-                }
-
-                return list;
-            }
-            catch (Exception ex)
-            {
-                ForceVanillaFallback($"GetList failed for {listType.FullName}: {ex.Message}");
-                return Activator.CreateInstance(listType);
-            }
-        }
-
-        public static object GetHashSet(Type setType, int slot)
-        {
-            if (setType == null) throw new ArgumentNullException(nameof(setType));
-
-            if (ThreadLocalHelper.IsDisposing)
-                return Activator.CreateInstance(setType);
-
-            if (!cachedEnableConcurrentHotPath)
-                return GetHashSetLegacy(setType, slot);
-
-            if (!OptimizationRuntimeCircuitBreaker.ShouldRun("ReusableCollectionPoolConcurrentOptimization"))
-                return Activator.CreateInstance(setType);
-
-            if (vanillaFallbackActive)
-                return Activator.CreateInstance(setType);
-
-            try
-            {
-                var tl = GetOrCreateConcurrent(setPoolsConcurrent, setType, slot);
-                object set = tl.Value;
-                if (set == null)
-                {
-                    set = CreateInstance(setType);
-                    tl.Value = set;
-                }
-                else
-                {
-                    GetClearActionConcurrent(setType)?.Invoke(set);
-                }
-
-                return set;
-            }
-            catch (Exception ex)
-            {
-                ForceVanillaFallback($"GetHashSet failed for {setType.FullName}: {ex.Message}");
-                return Activator.CreateInstance(setType);
-            }
-        }
-
-        public static object ToList(IEnumerable source, Type listType, int slot)
-        {
-            DiagSendPlayerEntityDeaths.OnIntercept();
-            var listObj = GetList(listType, slot);
-            if (source == null) return listObj;
-
-            if (listObj is IList ilist)
-            {
-                foreach (var item in source)
-                {
-                    ilist.Add(item);
-                }
-                return listObj;
-            }
-
-            var addEntry = addActionsConcurrent.GetOrAdd(listType, BuildAddActionEntry);
-            if (addEntry.HasAdd && addEntry.Action != null)
-            {
-                foreach (var item in source)
-                {
-                    addEntry.Action(listObj, item);
-                }
-            }
-            else if (addEntry.Method != null)
-            {
-                foreach (var item in source)
-                {
-                    addEntry.Method.Invoke(listObj, new[] { item });
-                }
-            }
-
-            return listObj;
-        }
-
-        public static void ClearAll()
-        {
-            List<IDisposable> toUnregister = null;
-
-            lock (lockObj)
-            {
-                if (listPoolsLegacy.Count > 0 || setPoolsLegacy.Count > 0)
-                {
-                    toUnregister = new List<IDisposable>(listPoolsLegacy.Count + setPoolsLegacy.Count);
-                    foreach (var tl in listPoolsLegacy.Values)
-                    {
-                        if (tl != null)
-                            toUnregister.Add(tl);
-                    }
-                    foreach (var tl in setPoolsLegacy.Values)
-                    {
-                        if (tl != null)
-                            toUnregister.Add(tl);
-                    }
-                }
-
-                listPoolsLegacy.Clear();
-                setPoolsLegacy.Clear();
-                clearActionsLegacy.Clear();
-            }
-
-            foreach (var kv in listPoolsConcurrent)
-            {
-                var lazy = kv.Value;
-                if (lazy != null && lazy.IsValueCreated && lazy.Value != null)
-                {
-                    toUnregister ??= new List<IDisposable>();
-                    toUnregister.Add(lazy.Value);
-                }
-            }
-
-            foreach (var kv in setPoolsConcurrent)
-            {
-                var lazy = kv.Value;
-                if (lazy != null && lazy.IsValueCreated && lazy.Value != null)
-                {
-                    toUnregister ??= new List<IDisposable>();
-                    toUnregister.Add(lazy.Value);
-                }
-            }
-
-            listPoolsConcurrent.Clear();
-            setPoolsConcurrent.Clear();
-            clearActionsConcurrent.Clear();
-            constructorFactoriesConcurrent.Clear();
-            addActionsConcurrent.Clear();
-
-            if (toUnregister != null && toUnregister.Count > 0)
-                ThreadLocalRegistry.UnregisterAll(toUnregister.ToArray());
-        }
-
-        private static object GetListLegacy(Type listType, int slot)
-        {
-            var tl = GetOrCreateLegacy(listPoolsLegacy, listType, slot);
-            object list = tl.Value;
-            if (list == null)
-            {
-                list = CreateInstance(listType);
-                tl.Value = list;
-            }
-            else
-            {
-                if (list is IList ilist)
-                {
-                    ilist.Clear();
-                }
-                else
-                {
-                    GetClearActionLegacy(listType)?.Invoke(list);
-                }
-            }
+            list.Clear();
+            if (list.Capacity > ThreadLocalHelper.EffectiveTrimThreshold)
+                ThreadLocalHelper.TrimOversizeListSlow(list);
 
             return list;
         }
 
-        private static object GetHashSetLegacy(Type setType, int slot)
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static List<T> GetListSlow<T>(int slot, int gen)
         {
-            var tl = GetOrCreateLegacy(setPoolsLegacy, setType, slot);
-            object set = tl.Value;
-            if (set == null)
+            if (gen < 0 || (uint)slot >= MaxSlots)
+                return new List<T>();
+
+            ThreadSlotBag bag = currentBag;
+            if (bag == null || bag.Generation != gen)
             {
-                set = CreateInstance(setType);
-                tl.Value = set;
-            }
-            else
-            {
-                GetClearActionLegacy(setType)?.Invoke(set);
+                bag = new ThreadSlotBag { Generation = gen };
+                currentBag = bag;
             }
 
+            if (bag.Slots[slot] is not List<T> list)
+            {
+                list = new List<T>();
+                bag.Slots[slot] = list;
+                return list;
+            }
+
+            list.Clear();
+            return list;
+        }
+
+        /// <summary>
+        /// Direct non-generic TLS reusable HashSet lookup for a thread and slot index.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static HashSet<T> GetHashSet<T>(int slot)
+        {
+            int gen = activeGeneration;
+            ThreadSlotBag bag = currentBag;
+            if (bag == null || bag.Generation != gen || (uint)slot >= MaxSlots)
+                return GetHashSetSlow<T>(slot, gen);
+
+            if (bag.Slots[slot] is not HashSet<T> set)
+                return GetHashSetSlow<T>(slot, gen);
+
+            set.Clear();
+            ThreadLocalHelper.MaybeTrimHashSet(set);
             return set;
         }
 
-        private static object CreateInstance(Type type)
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static HashSet<T> GetHashSetSlow<T>(int slot, int gen)
         {
-            if (!cachedEnableConstructorCache || constructorFallbackActive)
-                return Activator.CreateInstance(type);
+            if (gen < 0 || (uint)slot >= MaxSlots)
+                return new HashSet<T>();
 
-            if (!OptimizationRuntimeCircuitBreaker.ShouldRun("ReusableCollectionPoolConstructorCacheOptimization"))
-                return Activator.CreateInstance(type);
-
-            try
+            ThreadSlotBag bag = currentBag;
+            if (bag == null || bag.Generation != gen)
             {
-                var entry = constructorFactoriesConcurrent.GetOrAdd(type, BuildConstructorFactoryEntry);
-                if (entry.HasFactory)
-                    return entry.Factory();
+                bag = new ThreadSlotBag { Generation = gen };
+                currentBag = bag;
+            }
 
-                return Activator.CreateInstance(type);
-            }
-            catch (Exception ex)
+            if (bag.Slots[slot] is not HashSet<T> set)
             {
-                ForceConstructorCacheFallback($"factory failed for {type.FullName}: {ex.Message}");
-                return Activator.CreateInstance(type);
+                set = new HashSet<T>();
+                bag.Slots[slot] = set;
+                return set;
             }
+
+            set.Clear();
+            return set;
         }
 
-        private static ThreadLocal<object> GetOrCreateLegacy(
-            Dictionary<(Type type, int slot), ThreadLocal<object>> pools,
-            Type type,
-            int slot)
+        /// <summary>
+        /// Zero-boxing generic replacement for Enumerable.ToList using a thread-local reusable list.
+        /// Matches Enumerable.ToList null-source semantics.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static List<T> ToList<T>(IEnumerable<T> source, int slot)
         {
-            lock (lockObj)
+            if (source == null)
+                throw new ArgumentNullException(nameof(source));
+
+            List<T> list = GetList<T>(slot);
+            list.AddRange(source);
+            return list;
+        }
+
+        public static void ClearAll()
+        {
+            lock (stateLock)
             {
-                if (!pools.TryGetValue((type, slot), out var tl))
+                poolGeneration = (poolGeneration + 1) & int.MaxValue;
+                if (activeGeneration >= 0)
                 {
-                    tl = new ThreadLocal<object>(() => null);
-                    pools[(type, slot)] = tl;
-                    ThreadLocalRegistry.Register(tl);
+                    activeGeneration = poolGeneration;
                 }
-                return tl;
-            }
-        }
-
-        private static ThreadLocal<object> GetOrCreateConcurrent(
-            ConcurrentDictionary<(Type type, int slot), Lazy<ThreadLocal<object>>> pools,
-            Type type,
-            int slot)
-        {
-            var lazy = pools.GetOrAdd(
-                (type, slot),
-                _ => new Lazy<ThreadLocal<object>>(
-                    CreateAndRegisterThreadLocal,
-                    LazyThreadSafetyMode.ExecutionAndPublication
-                )
-            );
-
-            return lazy.Value;
-        }
-
-        private static ThreadLocal<object> CreateAndRegisterThreadLocal()
-        {
-            var tl = new ThreadLocal<object>(() => null);
-            ThreadLocalRegistry.Register(tl);
-            return tl;
-        }
-
-        private static Action<object> GetClearActionLegacy(Type type)
-        {
-            lock (lockObj)
-            {
-                if (clearActionsLegacy.TryGetValue(type, out var action))
-                    return action;
-
-                var clearMethod = type.GetMethod("Clear", Type.EmptyTypes);
-                if (clearMethod == null)
-                {
-                    clearActionsLegacy[type] = null;
-                    return null;
-                }
-
-                var param = Expression.Parameter(typeof(object), "obj");
-                var call = Expression.Call(Expression.Convert(param, type), clearMethod);
-                action = Expression.Lambda<Action<object>>(call, param).Compile();
-                clearActionsLegacy[type] = action;
-                return action;
-            }
-        }
-
-        private static Action<object> GetClearActionConcurrent(Type type)
-        {
-            var entry = clearActionsConcurrent.GetOrAdd(type, BuildClearActionEntry);
-            return entry.HasClear ? entry.Action : null;
-        }
-
-        private static ClearActionEntry BuildClearActionEntry(Type type)
-        {
-            var clearMethod = type.GetMethod("Clear", Type.EmptyTypes);
-            if (clearMethod == null)
-            {
-                return new ClearActionEntry { HasClear = false };
-            }
-
-            var param = Expression.Parameter(typeof(object), "obj");
-            var call = Expression.Call(Expression.Convert(param, type), clearMethod);
-            var action = Expression.Lambda<Action<object>>(call, param).Compile();
-
-            return new ClearActionEntry
-            {
-                HasClear = true,
-                Action = action
-            };
-        }
-
-        private static ConstructorFactoryEntry BuildConstructorFactoryEntry(Type type)
-        {
-            try
-            {
-                var newExpr = Expression.New(type);
-                var body = Expression.Convert(newExpr, typeof(object));
-                var factory = Expression.Lambda<Func<object>>(body).Compile();
-
-                return new ConstructorFactoryEntry
-                {
-                    HasFactory = true,
-                    Factory = factory
-                };
-            }
-            catch
-            {
-                return new ConstructorFactoryEntry { HasFactory = false };
-            }
-        }
-
-        private static AddActionEntry BuildAddActionEntry(Type type)
-        {
-            try
-            {
-                var addMethod = type.GetMethod("Add");
-                if (addMethod == null)
-                    return new AddActionEntry { HasAdd = false };
-
-                var parameters = addMethod.GetParameters();
-                if (parameters.Length != 1)
-                    return new AddActionEntry { HasAdd = false, Method = addMethod };
-
-                var listParam = Expression.Parameter(typeof(object), "list");
-                var itemParam = Expression.Parameter(typeof(object), "item");
-                var call = Expression.Call(
-                    Expression.Convert(listParam, type),
-                    addMethod,
-                    Expression.Convert(itemParam, parameters[0].ParameterType)
-                );
-
-                var action = Expression.Lambda<Action<object, object>>(call, listParam, itemParam).Compile();
-                return new AddActionEntry
-                {
-                    HasAdd = true,
-                    Action = action,
-                    Method = addMethod
-                };
-            }
-            catch
-            {
-                return new AddActionEntry { HasAdd = false };
             }
         }
     }

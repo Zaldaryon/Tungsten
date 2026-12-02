@@ -59,30 +59,12 @@ public class BlockListReuseOptimizer
         var handleDirtyMethod = AccessTools.Method(blockSimulationType, "HandleDirtyAndUpdatedBlocks");
         if (handleDirtyMethod != null)
         {
-            var prefix = new HarmonyMethod(typeof(BlockListReuseOptimizer), nameof(HandleDirtyAndUpdatedBlocks_Prefix));
             var transpiler = new HarmonyMethod(typeof(BlockListReuseOptimizer), nameof(HandleDirtyAndUpdatedBlocks_Transpiler));
-            harmony.Patch(handleDirtyMethod, prefix: prefix, transpiler: transpiler);        }
+            harmony.Patch(handleDirtyMethod, transpiler: transpiler);
+        }
         else
         {
             api.Logger.Warning("[Tungsten] BlockListReuse: Could not find HandleDirtyAndUpdatedBlocks method. Optimization disabled.");
-        }
-    }
-
-    /// <summary>
-    /// Clear all reusable lists before HandleDirtyAndUpdatedBlocks runs.
-    /// </summary>
-    public static void HandleDirtyAndUpdatedBlocks_Prefix()
-    {
-        try
-        {
-            // v1.10.0: ThreadLocalHelper uses cached config (no parameters needed)
-            ThreadLocalHelper.GetAndClear(reusableModifiedBlocksList);
-            ThreadLocalHelper.GetAndClear(reusableModifiedBlocksNoRelightList);
-            ThreadLocalHelper.GetAndClear(reusableModifiedDecorsList);
-        }
-        catch
-        {
-            // Suppress exceptions - let original code run
         }
     }
 
@@ -107,6 +89,7 @@ public class BlockListReuseOptimizer
             {
                 var constructorInfo = codes[i].operand as ConstructorInfo;
                 if (constructorInfo != null &&
+                    constructorInfo.GetParameters().Length == 0 &&
                     constructorInfo.DeclaringType != null &&
                     constructorInfo.DeclaringType.IsGenericType &&
                     constructorInfo.DeclaringType.GetGenericTypeDefinition() == typeof(List<>))
@@ -291,7 +274,7 @@ public class BlockListReuseOptimizer
             }
         }
 
-        // Step 4: Fallback - if semantic analysis failed, try declaration order
+        // Step 4: Validate we identified all three lists semantically
         if (!modifiedBlocksListLocalVar.HasValue || !modifiedBlocksNoRelightListLocalVar.HasValue || !modifiedDecorsListLocalVar.HasValue)
         {
             TungstenMod.Instance?.Api?.Logger?.Warning(
@@ -301,17 +284,7 @@ public class BlockListReuseOptimizer
             yield break;
         }
 
-        // Step 5: Validate we found all three lists
-        if (!modifiedBlocksListLocalVar.HasValue || !modifiedBlocksNoRelightListLocalVar.HasValue || !modifiedDecorsListLocalVar.HasValue)
-        {
-            TungstenMod.Instance?.Api?.Logger?.Warning(
-                $"[Tungsten] BlockListReuse: Could not identify all lists in HandleDirtyAndUpdatedBlocks (ModifiedBlocks={modifiedBlocksListLocalVar.HasValue}, ModifiedBlocksNoRelight={modifiedBlocksNoRelightListLocalVar.HasValue}, ModifiedDecors={modifiedDecorsListLocalVar.HasValue}). Optimization disabled.");
-            foreach (var instruction in instructions)
-                yield return instruction;
-            yield break;
-        }
-
-        // Step 6: Validate the local variables match our allocations
+        // Step 5: Validate the local variables match our allocations
         if (!listAllocations.ContainsKey(modifiedBlocksListLocalVar.Value) ||
             !listAllocations.ContainsKey(modifiedBlocksNoRelightListLocalVar.Value) ||
             !listAllocations.ContainsKey(modifiedDecorsListLocalVar.Value))
@@ -323,16 +296,24 @@ public class BlockListReuseOptimizer
             yield break;
         }
 
-        // Step 7: Replace allocations based on semantic usage
+        // Step 6: Replace allocations based on semantic usage
         var modifiedBlocksAlloc = listAllocations[modifiedBlocksListLocalVar.Value];
         var modifiedBlocksNoRelightAlloc = listAllocations[modifiedBlocksNoRelightListLocalVar.Value];
         var modifiedDecorsAlloc = listAllocations[modifiedDecorsListLocalVar.Value];
 
-        codes[modifiedBlocksAlloc.allocIndex] = new CodeInstruction(OpCodes.Call, getModifiedBlocksList);
-        codes[modifiedBlocksNoRelightAlloc.allocIndex] = new CodeInstruction(OpCodes.Call, getModifiedBlocksNoRelightList);
-        codes[modifiedDecorsAlloc.allocIndex] = new CodeInstruction(OpCodes.Call, getModifiedDecorsList);
+        ReplaceInstructionPreservingMetadata(codes, modifiedBlocksAlloc.allocIndex, getModifiedBlocksList);
+        ReplaceInstructionPreservingMetadata(codes, modifiedBlocksNoRelightAlloc.allocIndex, getModifiedBlocksNoRelightList);
+        ReplaceInstructionPreservingMetadata(codes, modifiedDecorsAlloc.allocIndex, getModifiedDecorsList);
         foreach (var code in codes)
             yield return code;
+    }
+
+    private static void ReplaceInstructionPreservingMetadata(List<CodeInstruction> codes, int index, MethodInfo method)
+    {
+        var replacement = new CodeInstruction(OpCodes.Call, method);
+        replacement.labels.AddRange(codes[index].labels);
+        replacement.blocks.AddRange(codes[index].blocks);
+        codes[index] = replacement;
     }
 
     // Helper to extract local variable index from stloc/ldloc instructions
@@ -394,25 +375,22 @@ public class BlockListReuseOptimizer
 
     public static List<BlockPos> GetReusableModifiedBlocksList()
     {
-        DiagBlockListReuse.OnReuse();
-        var list = reusableModifiedBlocksList.Value;
-        list.Clear();
-        return list;
+        if (DiagBlockListReuse.enabled)
+            DiagBlockListReuse.OnReuse();
+        return ThreadLocalHelper.GetAndClear(reusableModifiedBlocksList);
     }
 
     public static List<BlockPos> GetReusableModifiedBlocksNoRelightList()
     {
-        DiagBlockListReuse.OnReuse();
-        var list = reusableModifiedBlocksNoRelightList.Value;
-        list.Clear();
-        return list;
+        if (DiagBlockListReuse.enabled)
+            DiagBlockListReuse.OnReuse();
+        return ThreadLocalHelper.GetAndClear(reusableModifiedBlocksNoRelightList);
     }
 
     public static List<BlockPos> GetReusableModifiedDecorsList()
     {
-        DiagBlockListReuse.OnReuse();
-        var list = reusableModifiedDecorsList.Value;
-        list.Clear();
-        return list;
+        if (DiagBlockListReuse.enabled)
+            DiagBlockListReuse.OnReuse();
+        return ThreadLocalHelper.GetAndClear(reusableModifiedDecorsList);
     }
 }

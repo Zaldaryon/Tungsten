@@ -250,48 +250,6 @@ namespace Tungsten
                 }
             }
 
-            if (config.EnableCookingContainerOptimization)
-            {
-                CookingContainerOptimizer cookingContainerOptimizer = null;
-                try
-                {
-                    cookingContainerOptimizer = new CookingContainerOptimizer(api);
-                    cookingContainerOptimizer.ApplyPatches(harmony);                }
-                catch (Exception ex)
-                {
-                    cookingContainerOptimizer?.CleanupOnFailure();
-                    Api.Logger.Error("[Tungsten] [CookingContainerOptimization] " + ex.Message);
-                }
-            }
-
-            if (config.EnableContainerOptimization)
-            {
-                ContainerOptimizer containerOptimizer = null;
-                try
-                {
-                    containerOptimizer = new ContainerOptimizer(api);
-                    containerOptimizer.ApplyPatches(harmony);                }
-                catch (Exception ex)
-                {
-                    containerOptimizer?.CleanupOnFailure();
-                    Api.Logger.Error("[Tungsten] [ContainerOptimization] " + ex.Message);
-                }
-            }
-
-            if (config.EnableGridRecipeOptimization)
-            {
-                GridRecipeOptimizer gridRecipeOptimizer = null;
-                try
-                {
-                    gridRecipeOptimizer = new GridRecipeOptimizer(api);
-                    gridRecipeOptimizer.ApplyPatches(harmony);                }
-                catch (Exception ex)
-                {
-                    gridRecipeOptimizer?.CleanupOnFailure();
-                    Api.Logger.Error("[Tungsten] [GridRecipeOptimization] " + ex.Message);
-                }
-            }
-
             if (config.EnableSendPlayerEntityDeathsOptimization)
             {
                 SendPlayerEntityDeathsOptimizer sendPlayerEntityDeathsOptimizer = null;
@@ -473,9 +431,6 @@ namespace Tungsten
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagChunkLoading());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagChunkUnloading());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagEntitySimulation());
-            Diagnostics.DiagRegistry.Register(new Diagnostics.DiagCookingContainer());
-            Diagnostics.DiagRegistry.Register(new Diagnostics.DiagContainer());
-            Diagnostics.DiagRegistry.Register(new Diagnostics.DiagGridRecipe());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagSendPlayerEntityDeaths());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagPhysicsManagerMethodList());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagServerMainLinq());
@@ -533,18 +488,6 @@ namespace Tungsten
                     .HandleWith(args => tungstenCommand.Execute(args))
                 .EndSubCommand()
                 .BeginSubCommand("entitysimulationoptimization")
-                    .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
-                    .HandleWith(args => tungstenCommand.Execute(args))
-                .EndSubCommand()
-                .BeginSubCommand("cookingcontaineroptimization")
-                    .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
-                    .HandleWith(args => tungstenCommand.Execute(args))
-                .EndSubCommand()
-                .BeginSubCommand("containeroptimization")
-                    .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
-                    .HandleWith(args => tungstenCommand.Execute(args))
-                .EndSubCommand()
-                .BeginSubCommand("gridrecipeoptimization")
                     .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
                     .HandleWith(args => tungstenCommand.Execute(args))
                 .EndSubCommand()
@@ -653,9 +596,6 @@ namespace Tungsten
             if (config.EnableChunkLoadingOptimization) enabled++; else disabled.Add("ChunkLoadingOptimization");
             if (config.EnableChunkUnloadingOptimization) enabled++; else disabled.Add("ChunkUnloadingOptimization");
             if (config.EnableEntitySimulationOptimization) enabled++; else disabled.Add("EntitySimulationOptimization");
-            if (config.EnableCookingContainerOptimization) enabled++; else disabled.Add("CookingContainerOptimization");
-            if (config.EnableContainerOptimization) enabled++; else disabled.Add("ContainerOptimization");
-            if (config.EnableGridRecipeOptimization) enabled++; else disabled.Add("GridRecipeOptimization");
             if (config.EnableSendPlayerEntityDeathsOptimization) enabled++; else disabled.Add("SendPlayerEntityDeathsOptimization");
             if (config.EnablePhysicsManagerMethodListOptimization) enabled++; else disabled.Add("PhysicsManagerMethodListOptimization");
             if (config.EnableServerMainLinqOptimization) enabled++; else disabled.Add("ServerMainLinqOptimization");
@@ -670,7 +610,7 @@ namespace Tungsten
             if (config.EnableGenTerraBitArrayOptimization) enabled++; else disabled.Add("GenTerraBitArrayOptimization");
             if (config.EnableGenTerraNativeNoiseOptimization) enabled++; else disabled.Add("GenTerraNativeNoiseOptimization");
 
-            string msg = $"[Tungsten] Initialized ({enabled}/22 optimizations enabled)";
+            string msg = $"[Tungsten] Initialized ({enabled}/19 optimizations enabled)";
             if (disabled.Count > 0) msg += $" - Disabled: {string.Join(", ", disabled)}";
             Api.Logger.Notification(msg);
         }
@@ -684,8 +624,14 @@ namespace Tungsten
             frameProfiler?.Dispose();
             harmony?.UnpatchAll("com.tungsten.optimizations");
 
+            // Notify ThreadLocalHelper and ReusableCollectionPool BEFORE clearing/disposing pools
+            // so worker threads fall back to fresh allocations instead of racing with disposal
+            ThreadLocalHelper.NotifyDisposing();
+
             // v1.10.2: Dispose all static optimizers to prevent memory leaks on reload
             PhysicsManagerMethodListOptimizer.Dispose();
+            SendPlayerEntityDeathsOptimizer.Dispose();
+            EventManagerListOptimizer.Dispose();
             ServerMainLinqOptimizer.Dispose();
             PlaceholderOptimization.Dispose();
             WildcardFastMatchOptimization.Dispose();
@@ -695,13 +641,6 @@ namespace Tungsten
             BulkEntityAttributesPacketOptimizer.Dispose();
             ClassRegistryFrozenOptimizer.Dispose();
             GenTerraZeroAllocOptimizer.Dispose();
-
-            // Dispose all instance optimizers
-            EntityListOptimizer?.CleanupOnFailure();
-            BlockListOptimizer?.CleanupOnFailure();
-
-            // v1.10.3: Notify ThreadLocalHelper BEFORE disposing ThreadLocal instances to prevent race conditions
-            ThreadLocalHelper.NotifyDisposing();
 
             // Dispose all ThreadLocal instances to prevent resource leaks (v1.10.0)
             int threadLocalCount = ThreadLocalRegistry.DisposeAll();
@@ -918,9 +857,6 @@ namespace Tungsten
                 restartRequired |= oldConfig.EnableChunkLoadingOptimization != config.EnableChunkLoadingOptimization;
                 restartRequired |= oldConfig.EnableChunkUnloadingOptimization != config.EnableChunkUnloadingOptimization;
                 restartRequired |= oldConfig.EnableEntitySimulationOptimization != config.EnableEntitySimulationOptimization;
-                restartRequired |= oldConfig.EnableCookingContainerOptimization != config.EnableCookingContainerOptimization;
-                restartRequired |= oldConfig.EnableContainerOptimization != config.EnableContainerOptimization;
-                restartRequired |= oldConfig.EnableGridRecipeOptimization != config.EnableGridRecipeOptimization;
                 restartRequired |= oldConfig.EnableSendPlayerEntityDeathsOptimization != config.EnableSendPlayerEntityDeathsOptimization;
                 restartRequired |= oldConfig.EnablePhysicsManagerMethodListOptimization != config.EnablePhysicsManagerMethodListOptimization;
                 restartRequired |= oldConfig.EnableServerMainLinqOptimization != config.EnableServerMainLinqOptimization;

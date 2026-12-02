@@ -11,6 +11,7 @@ namespace Tungsten;
 public class SendPlayerEntityDeathsOptimizer
 {
     private const string CircuitKey = "SendPlayerEntityDeathsOptimization";
+    private static readonly CircuitBreakerFlag circuitFlag = OptimizationRuntimeCircuitBreaker.GetFlag(CircuitKey);
 
     private readonly ICoreServerAPI api;
     private static ICoreServerAPI staticApi;
@@ -29,19 +30,12 @@ public class SendPlayerEntityDeathsOptimizer
     }
 
     /// <summary>
-    /// Cleanup ThreadLocal registrations if initialization fails.
+    /// Marks this optimizer disabled if initialization fails without clearing shared pools.
     /// </summary>
     public void CleanupOnFailure()
     {
-        try
-        {
-            api?.Logger?.Debug("[Tungsten] [SendPlayerEntityDeathsOptimization] CleanupOnFailure: clearing reusable list state");
-            ReusableCollectionPool.ClearAll();
-        }
-        finally
-        {
-            disabled = true;
-        }
+        api?.Logger?.Debug("[Tungsten] [SendPlayerEntityDeathsOptimization] CleanupOnFailure: disabling optimizer");
+        disabled = true;
     }
 
     public static int GetFailureCount()
@@ -54,7 +48,7 @@ public class SendPlayerEntityDeathsOptimizer
         if (disabled)
             return "disabled (optimization-local)";
 
-        if (!OptimizationRuntimeCircuitBreaker.ShouldRun(CircuitKey))
+        if (!circuitFlag.IsActive)
             return "disabled by circuit-breaker";
 
         return "active";
@@ -62,7 +56,7 @@ public class SendPlayerEntityDeathsOptimizer
 
     public void ApplyPatches(Harmony harmony)
     {
-        if (!OptimizationRuntimeCircuitBreaker.ShouldRun(CircuitKey))
+        if (!circuitFlag.IsActive)
             return;
 
         var entitySimulationType = AccessTools.TypeByName("Vintagestory.Server.ServerSystemEntitySimulation");
@@ -88,9 +82,15 @@ public class SendPlayerEntityDeathsOptimizer
     public static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {
         var codes = new List<CodeInstruction>(instructions);
-        var toReusableList = AccessTools.Method(typeof(ReusableCollectionPool), nameof(ReusableCollectionPool.ToList));
-        var getTypeFromHandle = AccessTools.Method(typeof(Type), nameof(Type.GetTypeFromHandle));
-        var listType = typeof(List<>);
+        var toReusableListGeneric = Array.Find(
+            typeof(SendPlayerEntityDeathsOptimizer).GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static),
+            m => m.Name == nameof(ToReusableList) && m.IsGenericMethodDefinition);
+        if (toReusableListGeneric == null)
+        {
+            Disable("Could not resolve SendPlayerEntityDeathsOptimizer.ToReusableList<T>");
+            return instructions;
+        }
+
         var toListCount = 0;
         var replacementCount = 0;
 
@@ -116,19 +116,16 @@ public class SendPlayerEntityDeathsOptimizer
                 if (method.Name == "ToList" && method.DeclaringType == typeof(Enumerable))
                 {
                     var elementType = method.GetGenericArguments()[0];
-                    var concreteListType = listType.MakeGenericType(elementType);
+                    var toReusableList = toReusableListGeneric.MakeGenericMethod(elementType);
+                    var original = codes[i];
+                    int slot = ReusableCollectionPool.AllocateSlot();
 
-                    var inst = new List<CodeInstruction>
-                    {
-                        new CodeInstruction(OpCodes.Ldtoken, concreteListType),
-                        new CodeInstruction(OpCodes.Call, getTypeFromHandle),
-                        new CodeInstruction(OpCodes.Ldc_I4_0),
-                        new CodeInstruction(OpCodes.Call, toReusableList),
-                        new CodeInstruction(OpCodes.Castclass, concreteListType)
-                    };
+                    var pushSlot = new CodeInstruction(OpCodes.Ldc_I4, slot);
+                    pushSlot.labels.AddRange(original.labels);
+                    pushSlot.blocks.AddRange(original.blocks);
 
-                    codes[i] = inst[0];
-                    codes.InsertRange(i + 1, inst.GetRange(1, inst.Count - 1));
+                    codes[i] = pushSlot;
+                    codes.Insert(i + 1, new CodeInstruction(OpCodes.Call, toReusableList));
                     replacementCount++;
                     break;
                 }
@@ -144,9 +141,19 @@ public class SendPlayerEntityDeathsOptimizer
         return codes;
     }
 
+    public static List<T> ToReusableList<T>(IEnumerable<T> source, int slot)
+    {
+        if (disabled || !circuitFlag.IsActive)
+            return source.ToList();
+
+        if (Diagnostics.DiagSendPlayerEntityDeaths.enabled)
+            Diagnostics.DiagSendPlayerEntityDeaths.OnIntercept();
+
+        return ReusableCollectionPool.ToList(source, slot);
+    }
+
     public static void Dispose()
     {
-        ReusableCollectionPool.ClearAll();
         disabled = false;
         staticApi = null;
     }
