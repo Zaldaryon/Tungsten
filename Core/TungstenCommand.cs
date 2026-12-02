@@ -38,6 +38,7 @@ namespace Tungsten
                 ["genterrabitarrayoptimization"] = (c, v) => c.EnableGenTerraBitArrayOptimization = v,
                 ["dbpruneoptimization"] = (c, v) => c.EnableDbPruneOptimization = v,
                 ["serverassetspacketcacheoptimization"] = (c, v) => c.EnableServerAssetsPacketCacheOptimization = v,
+                ["blockentitypacketoptimization"] = (c, v) => c.EnableBlockEntityPacketOptimization = v,
                 ["capacitytrimming"] = (c, v) => c.EnableCapacityTrimming = v
             };
 
@@ -248,6 +249,7 @@ namespace Tungsten
             config.EnableGenTerraBitArrayOptimization = enable;
             config.EnableDbPruneOptimization = enable;
             config.EnableServerAssetsPacketCacheOptimization = enable;
+            config.EnableBlockEntityPacketOptimization = enable;
 
             mod.Api.StoreModConfig(config, "tungsten.json");
 
@@ -341,6 +343,7 @@ namespace Tungsten
             status.Append("genterrabitarrayoptimization: ").Append(OptState(config.EnableGenTerraBitArrayOptimization, nameof(TungstenConfig.EnableGenTerraBitArrayOptimization))).AppendLine();
             status.Append("dbpruneoptimization: ").Append(OptState(config.EnableDbPruneOptimization, nameof(TungstenConfig.EnableDbPruneOptimization))).Append(" | ");
             status.Append("serverassetspacketcacheoptimization: ").Append(OptState(config.EnableServerAssetsPacketCacheOptimization, nameof(TungstenConfig.EnableServerAssetsPacketCacheOptimization))).AppendLine();
+            status.Append("blockentitypacketoptimization: ").Append(OptState(config.EnableBlockEntityPacketOptimization, nameof(TungstenConfig.EnableBlockEntityPacketOptimization))).AppendLine();
             status.AppendLine();
 
             string manifestStatus = !config.EnableIlSignatureManifestValidation

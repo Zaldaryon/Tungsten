@@ -9,6 +9,7 @@ public class TungstenConfig
     public bool EnableChunkLoadingOptimization { get; set; } = true;
     public bool EnableDbPruneOptimization { get; set; } = true;
     public bool EnableServerAssetsPacketCacheOptimization { get; set; } = true;
+    public bool EnableBlockEntityPacketOptimization { get; set; } = true;
     public bool EnableEntitySimulationOptimization { get; set; } = true;
     public bool EnableSendPlayerEntityDeathsOptimization { get; set; } = true;
     public bool EnablePlaceholderOptimization { get; set; } = true;
