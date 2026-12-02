@@ -292,20 +292,6 @@ namespace Tungsten
                 }
             }
 
-            if (config.EnablePropickReadingOptimization)
-            {
-                PropickReadingOptimizer propickReadingOptimizer = null;
-                try
-                {
-                    propickReadingOptimizer = new PropickReadingOptimizer(api);
-                    propickReadingOptimizer.ApplyPatches(harmony);                }
-                catch (Exception ex)
-                {
-                    propickReadingOptimizer?.CleanupOnFailure();
-                    Api.Logger.Error("[Tungsten] [PropickReadingOptimization] " + ex.Message);
-                }
-            }
-
             if (config.EnableSendPlayerEntityDeathsOptimization)
             {
                 SendPlayerEntityDeathsOptimizer sendPlayerEntityDeathsOptimizer = null;
@@ -490,7 +476,6 @@ namespace Tungsten
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagCookingContainer());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagContainer());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagGridRecipe());
-            Diagnostics.DiagRegistry.Register(new Diagnostics.DiagPropickReading());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagSendPlayerEntityDeaths());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagPhysicsManagerMethodList());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagServerMainLinq());
@@ -560,10 +545,6 @@ namespace Tungsten
                     .HandleWith(args => tungstenCommand.Execute(args))
                 .EndSubCommand()
                 .BeginSubCommand("gridrecipeoptimization")
-                    .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
-                    .HandleWith(args => tungstenCommand.Execute(args))
-                .EndSubCommand()
-                .BeginSubCommand("depositgeneratoroptimization")
                     .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
                     .HandleWith(args => tungstenCommand.Execute(args))
                 .EndSubCommand()
@@ -645,10 +626,6 @@ namespace Tungsten
                     .WithDescription("Dump IL signature hashes to server log")
                     .HandleWith(args => tungstenCommand.Execute(args))
                 .EndSubCommand()
-                .BeginSubCommand("propickreadingoptimization")
-                    .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
-                    .HandleWith(args => tungstenCommand.Execute(args))
-                .EndSubCommand()
                 .BeginSubCommand("genterrazeroallocoptimization")
                     .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
                     .HandleWith(args => tungstenCommand.Execute(args))
@@ -679,7 +656,6 @@ namespace Tungsten
             if (config.EnableCookingContainerOptimization) enabled++; else disabled.Add("CookingContainerOptimization");
             if (config.EnableContainerOptimization) enabled++; else disabled.Add("ContainerOptimization");
             if (config.EnableGridRecipeOptimization) enabled++; else disabled.Add("GridRecipeOptimization");
-            if (config.EnablePropickReadingOptimization) enabled++; else disabled.Add("PropickReadingOptimization");
             if (config.EnableSendPlayerEntityDeathsOptimization) enabled++; else disabled.Add("SendPlayerEntityDeathsOptimization");
             if (config.EnablePhysicsManagerMethodListOptimization) enabled++; else disabled.Add("PhysicsManagerMethodListOptimization");
             if (config.EnableServerMainLinqOptimization) enabled++; else disabled.Add("ServerMainLinqOptimization");
@@ -694,7 +670,7 @@ namespace Tungsten
             if (config.EnableGenTerraBitArrayOptimization) enabled++; else disabled.Add("GenTerraBitArrayOptimization");
             if (config.EnableGenTerraNativeNoiseOptimization) enabled++; else disabled.Add("GenTerraNativeNoiseOptimization");
 
-            string msg = $"[Tungsten] Initialized ({enabled}/23 optimizations enabled)";
+            string msg = $"[Tungsten] Initialized ({enabled}/22 optimizations enabled)";
             if (disabled.Count > 0) msg += $" - Disabled: {string.Join(", ", disabled)}";
             Api.Logger.Notification(msg);
         }
@@ -945,7 +921,6 @@ namespace Tungsten
                 restartRequired |= oldConfig.EnableCookingContainerOptimization != config.EnableCookingContainerOptimization;
                 restartRequired |= oldConfig.EnableContainerOptimization != config.EnableContainerOptimization;
                 restartRequired |= oldConfig.EnableGridRecipeOptimization != config.EnableGridRecipeOptimization;
-                restartRequired |= oldConfig.EnablePropickReadingOptimization != config.EnablePropickReadingOptimization;
                 restartRequired |= oldConfig.EnableSendPlayerEntityDeathsOptimization != config.EnableSendPlayerEntityDeathsOptimization;
                 restartRequired |= oldConfig.EnablePhysicsManagerMethodListOptimization != config.EnablePhysicsManagerMethodListOptimization;
                 restartRequired |= oldConfig.EnableServerMainLinqOptimization != config.EnableServerMainLinqOptimization;
