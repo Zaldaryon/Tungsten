@@ -72,8 +72,8 @@ If you'd like to support my mods and need a server of your own, check out:
   - patches 3 `ServerMain` broadcast overloads
   - eliminates LINQ `Any()`/`All()` closure allocations in player filtering
 - `BulkEntityAttributesPacketOptimization` (v1.3.1):
-  - patches `ServerPackets.GetBulkEntityAttributesPacket`
-  - reuses packet wrapper objects via ThreadStatic, eliminates 2 allocs/client/tick
+  - patches `PhysicsManager.SendAttributesViaTCP` (leaving `ServerPackets.GetBulkEntityAttributesPacket` unpatched)
+  - reuses per-thread `Packet_Server`, `Packet_BulkEntityAttributes`, and typed update arrays synchronously across `SendPacket`, clearing element references and trimming oversized buffers in `finally`
 - `ClassRegistryFrozenOptimization` (v1.3.1):
   - compacts 19 ClassRegistry dictionaries via `TrimExcess()` after mod loading
   - reduces memory waste and improves cache locality for registry lookups

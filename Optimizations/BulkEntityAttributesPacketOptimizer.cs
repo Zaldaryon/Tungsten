@@ -1,223 +1,343 @@
 using HarmonyLib;
 using System;
-using System.Collections;
 using System.Collections.Generic;
-using System.Linq.Expressions;
 using System.Reflection;
-using System.Runtime.InteropServices;
+using System.Reflection.Emit;
 using System.Threading;
 using Tungsten.Diagnostics;
 using Vintagestory.API.Server;
+using Vintagestory.Server;
 
 namespace Tungsten.Optimizations;
 
 /// <summary>
-/// Optimizes ServerPackets.GetBulkEntityAttributesPacket by reusing packet wrapper objects.
-/// Vanilla allocates new Packet_BulkEntityAttributes + Packet_Server per call.
-/// Called per-client per-tick when entities have dirty attributes (~200-400 calls/sec on busy servers).
-/// The ToArray() calls are kept (arrays are consumed by network serializer and cannot be pooled).
-/// Savings: eliminates 2 object allocations per call (packet wrappers only).
+/// Optimizes bulk entity attribute sending at the single vanilla call site
+/// (PhysicsManager.SendAttributesViaTCP) while leaving the public
+/// ServerPackets.GetBulkEntityAttributesPacket factory completely unpatched.
+/// Reuses per-thread Packet_Server, Packet_BulkEntityAttributes, and typed update
+/// arrays synchronously across ServerMain.SendPacket, clearing all element
+/// references in finally so nothing is pinned between calls.
 /// </summary>
 public static class BulkEntityAttributesPacketOptimizer
 {
     private const string CircuitKey = "BulkEntityAttributesPacketOptimization";
+    private const int InitialBufferCapacity = 16;
+    private const int MaxRetainedBufferCapacity = 256;
+    private const int MaxPowerOfTwoCapacity = 1 << 29;
+
     private static readonly CircuitBreakerFlag circuitFlag = OptimizationRuntimeCircuitBreaker.GetFlag(CircuitKey);
     private static ICoreServerAPI api;
     private static volatile bool disabled;
     private static int disableLogGate;
+    private static bool transpilerMatched;
+    private static int transpilerMatchCount;
 
-    // Compiled delegates
-    private static Func<object> createBulkPacket;
-    private static Func<object> createServerPacket;
-    private static Action<object, object> setFullUpdates;
-    private static Action<object, object> setPartialUpdates;
-    private static Action<object, int> setPacketId;
-    private static Action<object, object> setBulkAttributes;
-    private static Func<IList, Array> toArrayFull;
-    private static Func<IList, Array> toArrayPartial;
+    private static MethodInfo targetGetBulkMethod;
+    private static MethodInfo targetSendPacketMethod;
+    private static MethodInfo sendBulkHelperMethod;
 
-    // ThreadLocal reusable packet objects
-    [ThreadStatic] private static object reusableBulkPacket;
-    [ThreadStatic] private static object reusableServerPacket;
+    // Open delegates via Delegate.CreateDelegate go through the target method entry point
+    // (never JIT-inlined across Harmony detours), so patches applied to SendPacket or
+    // GetBulkEntityAttributesPacket before or after Tungsten loads remain respected.
+    private static Func<List<Packet_EntityAttributes>, List<Packet_EntityAttributeUpdate>, Packet_Server> invokeVanillaGetBulk;
+    private static Action<ServerMain, int, Packet_Server> invokeSendPacket;
+
+    private static ThreadLocal<ThreadState> threadLocalState;
+
+    private sealed class ThreadState
+    {
+        public readonly Packet_Server ServerPacket;
+        public readonly Packet_BulkEntityAttributes BulkPacket;
+        public Packet_EntityAttributes[] FullBuffer = Array.Empty<Packet_EntityAttributes>();
+        public Packet_EntityAttributeUpdate[] PartialBuffer = Array.Empty<Packet_EntityAttributeUpdate>();
+        public bool InUse;
+
+        public ThreadState()
+        {
+            BulkPacket = new Packet_BulkEntityAttributes();
+            ServerPacket = new Packet_Server
+            {
+                Id = Packet_ServerIdEnum.EntityBulkAttributes,
+                BulkEntityAttributes = BulkPacket
+            };
+        }
+    }
 
     public static void Initialize(ICoreServerAPI serverApi, Harmony harmony)
     {
         api = serverApi;
+        disabled = false;
+        disableLogGate = 0;
+        transpilerMatched = false;
+        transpilerMatchCount = 0;
 
-        var serverPacketsType = AccessTools.TypeByName("Vintagestory.Server.ServerPackets");
-        var packetServerType = AccessTools.TypeByName("Vintagestory.Server.Packet_Server")
-            ?? AccessTools.TypeByName("Packet_Server");
-        var packetBulkType = AccessTools.TypeByName("Vintagestory.Server.Packet_BulkEntityAttributes")
-            ?? AccessTools.TypeByName("Packet_BulkEntityAttributes");
-        var packetEntityAttributesType = AccessTools.TypeByName("Vintagestory.Server.Packet_EntityAttributes")
-            ?? AccessTools.TypeByName("Packet_EntityAttributes");
-        var packetEntityAttributeUpdateType = AccessTools.TypeByName("Vintagestory.Server.Packet_EntityAttributeUpdate")
-            ?? AccessTools.TypeByName("Packet_EntityAttributeUpdate");
+        DisposeThreadLocal();
 
-        if (serverPacketsType == null || packetServerType == null || packetBulkType == null ||
-            packetEntityAttributesType == null || packetEntityAttributeUpdateType == null)
+        targetGetBulkMethod = AccessTools.Method(
+            typeof(ServerPackets),
+            nameof(ServerPackets.GetBulkEntityAttributesPacket),
+            new[] { typeof(List<Packet_EntityAttributes>), typeof(List<Packet_EntityAttributeUpdate>) });
+
+        targetSendPacketMethod = AccessTools.Method(
+            typeof(ServerMain),
+            nameof(ServerMain.SendPacket),
+            new[] { typeof(int), typeof(Packet_Server) });
+
+        var sendAttrsMethod = AccessTools.Method(
+            typeof(PhysicsManager),
+            nameof(PhysicsManager.SendAttributesViaTCP),
+            new[] { typeof(List<ConnectedClient>) });
+
+        sendBulkHelperMethod = typeof(BulkEntityAttributesPacketOptimizer).GetMethod(
+            nameof(SendBulkEntityAttributes), BindingFlags.Static | BindingFlags.Public);
+
+        if (targetGetBulkMethod == null || targetSendPacketMethod == null ||
+            sendAttrsMethod == null || sendBulkHelperMethod == null)
         {
-            api.Logger.Warning("[Tungsten] [BulkEntityAttributesPacketOptimization] Could not find required types");
+            Disable("target methods not found");
             return;
         }
 
-        // Compile constructors
-        createBulkPacket = Expression.Lambda<Func<object>>(
-            Expression.Convert(Expression.New(packetBulkType), typeof(object))).Compile();
-        createServerPacket = Expression.Lambda<Func<object>>(
-            Expression.Convert(Expression.New(packetServerType), typeof(object))).Compile();
+        invokeVanillaGetBulk = (Func<List<Packet_EntityAttributes>, List<Packet_EntityAttributeUpdate>, Packet_Server>)
+            Delegate.CreateDelegate(
+                typeof(Func<List<Packet_EntityAttributes>, List<Packet_EntityAttributeUpdate>, Packet_Server>),
+                targetGetBulkMethod);
 
-        // Compile SetFullUpdates/SetPartialUpdates - use single-array overload
-        var fullArrayType = packetEntityAttributesType.MakeArrayType();
-        var partialArrayType = packetEntityAttributeUpdateType.MakeArrayType();
-        var setFullMethod = AccessTools.Method(packetBulkType, "SetFullUpdates", new[] { fullArrayType });
-        var setPartialMethod = AccessTools.Method(packetBulkType, "SetPartialUpdates", new[] { partialArrayType });
-        if (setFullMethod == null || setPartialMethod == null)
+        invokeSendPacket = (Action<ServerMain, int, Packet_Server>)
+            Delegate.CreateDelegate(
+                typeof(Action<ServerMain, int, Packet_Server>),
+                targetSendPacketMethod);
+
+        var transpilerMethod = typeof(BulkEntityAttributesPacketOptimizer).GetMethod(
+            nameof(SendAttributesViaTCP_Transpiler), BindingFlags.Static | BindingFlags.Public);
+
+        try
         {
-            api.Logger.Warning("[Tungsten] [BulkEntityAttributesPacketOptimization] Could not find Set methods");
+            harmony.Patch(sendAttrsMethod, transpiler: new HarmonyMethod(transpilerMethod));
+        }
+        catch (Exception ex)
+        {
+            Disable($"patch failed: {ex.Message}");
             return;
         }
 
-        setFullUpdates = CompileAction(packetBulkType, setFullMethod);
-        setPartialUpdates = CompileAction(packetBulkType, setPartialMethod);
-
-        // Compile Packet_Server field setters
-        var idField = AccessTools.Field(packetServerType, "Id");
-        var bulkField = AccessTools.Field(packetServerType, "BulkEntityAttributes");
-        if (idField == null || bulkField == null)
+        if (!transpilerMatched)
         {
-            api.Logger.Warning("[Tungsten] [BulkEntityAttributesPacketOptimization] Could not find Packet_Server fields");
+            harmony.Unpatch(sendAttrsMethod, transpilerMethod);
+            Disable($"SendAttributesViaTCP: expected 1 bulk-send sequence, found {transpilerMatchCount}");
             return;
         }
 
-        setPacketId = CompileFieldSetterInt(packetServerType, idField);
-        setBulkAttributes = CompileFieldSetter(packetServerType, bulkField);
-
-        // Compile ToArray helpers using List<T>.ToArray() directly
-        var fullListType = typeof(List<>).MakeGenericType(packetEntityAttributesType);
-        var partialListType = typeof(List<>).MakeGenericType(packetEntityAttributeUpdateType);
-        var fullToArray = fullListType.GetMethod("ToArray");
-        var partialToArray = partialListType.GetMethod("ToArray");
-
-        if (fullToArray != null)
-        {
-            var param = Expression.Parameter(typeof(IList));
-            var call = Expression.Call(Expression.Convert(param, fullListType), fullToArray);
-            toArrayFull = Expression.Lambda<Func<IList, Array>>(call, param).Compile();
-        }
-        if (partialToArray != null)
-        {
-            var param = Expression.Parameter(typeof(IList));
-            var call = Expression.Call(Expression.Convert(param, partialListType), partialToArray);
-            toArrayPartial = Expression.Lambda<Func<IList, Array>>(call, param).Compile();
-        }
-
-        if (toArrayFull == null || toArrayPartial == null)
-        {
-            api.Logger.Warning("[Tungsten] [BulkEntityAttributesPacketOptimization] Could not compile ToArray delegates");
-            return;
-        }
-
-        // Find and patch the method
-        var method = AccessTools.Method(serverPacketsType, "GetBulkEntityAttributesPacket",
-            new[] { fullListType, partialListType });
-        if (method == null)
-        {
-            api.Logger.Warning("[Tungsten] [BulkEntityAttributesPacketOptimization] Could not find target method");
-            return;
-        }
-
-        harmony.Patch(method, prefix: new HarmonyMethod(typeof(BulkEntityAttributesPacketOptimizer), nameof(Prefix)));
+        ThreadLocal<ThreadState> created = null;
+        ThreadLocalRegistry.Register(ref created, static () => new ThreadState());
+        Volatile.Write(ref threadLocalState, created);
     }
 
-    public static bool Prefix(object fullPackets, object partialPackets, ref object __result)
+    public static IEnumerable<CodeInstruction> SendAttributesViaTCP_Transpiler(IEnumerable<CodeInstruction> instructions)
     {
-        if (disabled || !circuitFlag.IsActive)
-            return true;
+        var codes = new List<CodeInstruction>(instructions);
+        int matches = 0;
+        int matchIndex = -1;
 
+        for (int i = 0; i + 1 < codes.Count; i++)
+        {
+            if ((codes[i].opcode == OpCodes.Call || codes[i].opcode == OpCodes.Callvirt) &&
+                Equals(codes[i].operand, targetGetBulkMethod) &&
+                (codes[i + 1].opcode == OpCodes.Callvirt || codes[i + 1].opcode == OpCodes.Call) &&
+                Equals(codes[i + 1].operand, targetSendPacketMethod))
+            {
+                matches++;
+                matchIndex = i;
+            }
+        }
+
+        transpilerMatchCount = matches;
+        if (matches != 1)
+            return codes;
+
+        var callHelper = new CodeInstruction(OpCodes.Call, sendBulkHelperMethod);
+        callHelper.labels.AddRange(codes[matchIndex].labels);
+        callHelper.blocks.AddRange(codes[matchIndex].blocks);
+        codes[matchIndex] = callHelper;
+
+        var nop = new CodeInstruction(OpCodes.Nop);
+        nop.labels.AddRange(codes[matchIndex + 1].labels);
+        nop.blocks.AddRange(codes[matchIndex + 1].blocks);
+        codes[matchIndex + 1] = nop;
+
+        transpilerMatched = true;
+        return codes;
+    }
+
+    public static void SendBulkEntityAttributes(
+        ServerMain server,
+        int clientId,
+        List<Packet_EntityAttributes> fullPackets,
+        List<Packet_EntityAttributeUpdate> partialPackets)
+    {
+        if (disabled || !circuitFlag.IsActive || ThreadLocalHelper.IsDisposing || fullPackets == null || partialPackets == null)
+        {
+            FallbackSend(server, clientId, fullPackets, partialPackets);
+            return;
+        }
+
+        ThreadState state = null;
+        int fullCount = 0;
+        int partialCount = 0;
+        bool acquired = false;
         try
         {
             TungstenProfiler.Mark("tungsten-bulkattributes");
             DiagBulkEntityAttributesPacket.OnPacketBuilt();
 
-            var fullList = fullPackets as IList;
-            var partialList = partialPackets as IList;
-            if (fullList == null || partialList == null) return true;
+            var threadLocal = Volatile.Read(ref threadLocalState);
+            if (threadLocal != null)
+            {
+                state = threadLocal.Value;
+                if (state != null && !state.InUse)
+                {
+                    state.InUse = true;
+                    acquired = true;
+                    fullCount = fullPackets.Count;
+                    partialCount = partialPackets.Count;
 
-            // Reuse packet wrapper objects (they're consumed synchronously by SendPacket)
-            var bulk = reusableBulkPacket ??= createBulkPacket();
-            var packet = reusableServerPacket ??= createServerPacket();
-            DiagBulkEntityAttributesPacket.OnWrapperReused();
+                    Packet_EntityAttributes[] fullArr;
+                    if (fullCount > 0)
+                    {
+                        if (state.FullBuffer.Length < fullCount)
+                            state.FullBuffer = new Packet_EntityAttributes[NextCapacity(fullCount)];
+                        fullPackets.CopyTo(state.FullBuffer);
+                        fullArr = state.FullBuffer;
+                    }
+                    else
+                    {
+                        fullArr = Array.Empty<Packet_EntityAttributes>();
+                    }
 
-            // ToArray is unavoidable (network serializer consumes the arrays)
-            // but we use compiled delegates instead of virtual dispatch
-            var fullArray = toArrayFull(fullList);
-            var partialArray = toArrayPartial(partialList);
+                    Packet_EntityAttributeUpdate[] partialArr;
+                    if (partialCount > 0)
+                    {
+                        if (state.PartialBuffer.Length < partialCount)
+                            state.PartialBuffer = new Packet_EntityAttributeUpdate[NextCapacity(partialCount)];
+                        partialPackets.CopyTo(state.PartialBuffer);
+                        partialArr = state.PartialBuffer;
+                    }
+                    else
+                    {
+                        partialArr = Array.Empty<Packet_EntityAttributeUpdate>();
+                    }
 
-            setFullUpdates(bulk, fullArray);
-            setPartialUpdates(bulk, partialArray);
-            setPacketId(packet, 60);
-            setBulkAttributes(packet, bulk);
-
-            __result = packet;
-            return false;
+                    state.BulkPacket.SetFullUpdates(fullArr, fullCount, fullArr.Length);
+                    state.BulkPacket.SetPartialUpdates(partialArr, partialCount, partialArr.Length);
+                    DiagBulkEntityAttributesPacket.OnWrapperReused();
+                }
+            }
+        }
+        catch (ObjectDisposedException)
+        {
+            if (acquired)
+            {
+                ReleaseState(state, fullCount, partialCount);
+                acquired = false;
+            }
         }
         catch (Exception)
         {
+            if (acquired)
+            {
+                ReleaseState(state, fullCount, partialCount);
+                acquired = false;
+            }
             Disable("runtime exception");
-            return true;
+        }
+
+        // Keep both fast-path SendPacket and FallbackSend outside the optimizer catch so any
+        // network/caller exception propagates once without double-sending or tripping the circuit breaker.
+        if (!acquired)
+        {
+            FallbackSend(server, clientId, fullPackets, partialPackets);
+            return;
+        }
+
+        try
+        {
+            invokeSendPacket(server, clientId, state.ServerPacket);
+        }
+        finally
+        {
+            ReleaseState(state, fullCount, partialCount);
         }
     }
 
-    #region Compiled Delegate Helpers
-
-    private static Action<object, object> CompileAction(Type declaringType, MethodInfo method)
+    private static void ReleaseState(ThreadState state, int fullCount, int partialCount)
     {
-        var instParam = Expression.Parameter(typeof(object));
-        var argParam = Expression.Parameter(typeof(object));
-        var call = Expression.Call(
-            Expression.Convert(instParam, declaringType),
-            method,
-            Expression.Convert(argParam, method.GetParameters()[0].ParameterType));
-        return Expression.Lambda<Action<object, object>>(call, instParam, argParam).Compile();
+        try
+        {
+            state.BulkPacket.SetFullUpdates(null, 0, 0);
+            state.BulkPacket.SetPartialUpdates(null, 0, 0);
+
+            if (state.FullBuffer.Length > MaxRetainedBufferCapacity)
+                state.FullBuffer = Array.Empty<Packet_EntityAttributes>();
+            else if (fullCount > 0 && state.FullBuffer.Length >= fullCount)
+                Array.Clear(state.FullBuffer, 0, fullCount);
+
+            if (state.PartialBuffer.Length > MaxRetainedBufferCapacity)
+                state.PartialBuffer = Array.Empty<Packet_EntityAttributeUpdate>();
+            else if (partialCount > 0 && state.PartialBuffer.Length >= partialCount)
+                Array.Clear(state.PartialBuffer, 0, partialCount);
+        }
+        finally
+        {
+            state.InUse = false;
+        }
     }
 
-    private static Action<object, int> CompileFieldSetterInt(Type declaringType, FieldInfo field)
+    private static void FallbackSend(
+        ServerMain server,
+        int clientId,
+        List<Packet_EntityAttributes> fullPackets,
+        List<Packet_EntityAttributeUpdate> partialPackets)
     {
-        var instParam = Expression.Parameter(typeof(object));
-        var valParam = Expression.Parameter(typeof(int));
-        var assign = Expression.Assign(
-            Expression.Field(Expression.Convert(instParam, declaringType), field),
-            Expression.Convert(valParam, field.FieldType));
-        return Expression.Lambda<Action<object, int>>(assign, instParam, valParam).Compile();
+        Packet_Server serverPacket = invokeVanillaGetBulk(fullPackets, partialPackets);
+        invokeSendPacket(server, clientId, serverPacket);
     }
 
-    private static Action<object, object> CompileFieldSetter(Type declaringType, FieldInfo field)
+    private static int NextCapacity(int needed)
     {
-        var instParam = Expression.Parameter(typeof(object));
-        var valParam = Expression.Parameter(typeof(object));
-        var assign = Expression.Assign(
-            Expression.Field(Expression.Convert(instParam, declaringType), field),
-            Expression.Convert(valParam, field.FieldType));
-        return Expression.Lambda<Action<object, object>>(assign, instParam, valParam).Compile();
+        if (needed > MaxPowerOfTwoCapacity)
+            return needed;
+
+        int capacity = InitialBufferCapacity;
+        while (capacity < needed)
+            capacity <<= 1;
+        return capacity;
     }
 
-    #endregion
+    private static void DisposeThreadLocal()
+    {
+        var previous = Interlocked.Exchange(ref threadLocalState, null);
+        if (previous != null)
+        {
+            ThreadLocalRegistry.Unregister(previous);
+            previous.Dispose();
+        }
+    }
 
     private static void Disable(string reason)
     {
         disabled = true;
         OptimizationRuntimeCircuitBreaker.Disable(CircuitKey, reason, emitLog: false);
         if (Interlocked.CompareExchange(ref disableLogGate, 1, 0) == 0)
-            TungstenMod.Instance?.Api?.Logger?.Warning($"[Tungsten] [BulkEntityAttributesPacketOptimization] Disabled: {reason}");
+            (api ?? TungstenMod.Instance?.Api)?.Logger?.Warning(
+                $"[Tungsten] [BulkEntityAttributesPacketOptimization] Disabled: {reason}");
     }
 
     public static void Dispose()
     {
-        disabled = false;
+        disabled = true;
         disableLogGate = 0;
-        reusableBulkPacket = null;
-        reusableServerPacket = null;
+        transpilerMatched = false;
+        DisposeThreadLocal();
         api = null;
     }
 }

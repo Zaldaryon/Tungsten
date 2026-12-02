@@ -88,6 +88,9 @@
     <SkipMethod type="Tungsten.BlockEntityPacketOptimizer" name="SerializeBlockEntity" />
     <SkipMethod type="Tungsten.BlockEntityPacketOptimizer" name="SerializeBlockEntityToStream" />
     <SkipMethod type="Tungsten.BlockEntityPacketOptimizer" name="AcquireChildTree" />
+    <SkipMethod type="Tungsten.Optimizations.BulkEntityAttributesPacketOptimizer" name="Initialize" />
+    <SkipMethod type="Tungsten.Optimizations.BulkEntityAttributesPacketOptimizer" name="SendAttributesViaTCP_Transpiler" />
+    <SkipMethod type="Tungsten.Optimizations.BulkEntityAttributesPacketOptimizer" name="SendBulkEntityAttributes" />
   </Module>
 
   <AssemblySearchPath path="$(InPath)" />
