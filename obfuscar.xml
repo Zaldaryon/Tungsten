@@ -73,6 +73,9 @@
     <SkipMethod type="Tungsten.Optimizations.DepositGeneratorOptimizer" name="ApplyPatches" />
     <SkipMethod type="Tungsten.Optimizations.DepositGeneratorOptimizer" name="OreBearingBlockQuantityRelative_Transpiler" />
     <SkipMethod type="Tungsten.Optimizations.DepositGeneratorOptimizer" name="GetReusableOreBearingBlocks" />
+    <SkipMethod type="Tungsten.DbPruneOptimizer" name="ApplyPatches" />
+    <SkipMethod type="Tungsten.DbPruneOptimizer" name="PruneBackgroundLambda_Transpiler" />
+    <SkipMethod type="Tungsten.DbPruneOptimizer" name="ForAllChunksOptimized" />
   </Module>
 
   <AssemblySearchPath path="$(InPath)" />

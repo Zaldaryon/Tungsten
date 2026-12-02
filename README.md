@@ -19,7 +19,7 @@ If you'd like to support my mods and need a server of your own, check out:
 - Keep black-box behavior equivalent to vanilla gameplay logic.
 - Fail safe: if optimization safety checks fail, fallback to vanilla-like paths.
 
-## Optimization Catalog (14)
+## Optimization Catalog (17)
 
 ### Core list reuse
 1. `EnableEntityListReuse`
@@ -28,26 +28,31 @@ If you'd like to support my mods and need a server of your own, check out:
 
 ### Chunk and world flow
 4. `EnableChunkLoadingOptimization`
+5. `EnableDbPruneOptimization`
 
 ### Gameplay/crafting/inventory
-5. `EnableEntitySimulationOptimization`
+6. `EnableEntitySimulationOptimization`
 
 ### Networking and server loop
-6. `EnableSendPlayerEntityDeathsOptimization`
-7. `EnablePhysicsManagerMethodListOptimization`
-8. `EnableServerMainLinqOptimization`
+7. `EnableSendPlayerEntityDeathsOptimization`
+8. `EnablePhysicsManagerMethodListOptimization`
+9. `EnableServerMainLinqOptimization`
 
 ### Registry and pattern matching
-9. `EnablePlaceholderOptimization`
+10. `EnablePlaceholderOptimization`
 
 ### Entity packets and recipe LINQ (v1.3.0)
-10. `EnableEntityDespawnPacketOptimization`
-11. `EnableRecipeBaseLinqOptimization`
+11. `EnableEntityDespawnPacketOptimization`
+12. `EnableRecipeBaseLinqOptimization`
 
 ### Broadcast, packets, and registry compaction (v1.3.1)
-12. `EnableBroadcastLinqOptimization`
-13. `EnableBulkEntityAttributesPacketOptimization`
-14. `EnableClassRegistryFrozenOptimization`
+13. `EnableBroadcastLinqOptimization`
+14. `EnableBulkEntityAttributesPacketOptimization`
+15. `EnableClassRegistryFrozenOptimization`
+
+### WorldGen
+16. `EnableGenTerraZeroAllocOptimization`
+17. `EnableGenTerraBitArrayOptimization`
 
 ## Key Optimizations Summary
 - `PlaceholderOptimization`:
@@ -68,6 +73,8 @@ If you'd like to support my mods and need a server of your own, check out:
 - `ClassRegistryFrozenOptimization` (v1.3.1):
   - compacts 19 ClassRegistry dictionaries via `TrimExcess()` after mod loading
   - reduces memory waste and improves cache locality for registry lookups
+- `DbPruneOptimization`:
+  - patches `/db prune` chunk scanning to pre-index land claims per chunk column, skip remaining chunks of columns already kept, and read only `BlocksPlaced`, `BlocksRemoved`, and `GameVersionCreated` via a minimal protobuf wire reader instead of full `ServerChunk` deserialization
 
 ## Removed optimizations
 - **Removed** `EnableChunkUnloadingOptimization` - reusing 12 thread-local collections across `ServerSystemUnloadChunks` (`SaveDirtyUnloadedChunks`, `SaveDirtyMapRegions`, `UnloadChunkColumns`, `SendUnloadedChunkUnloads`, `SendOutOfRangeChunkUnloads`) without clearing them on return kept disposed `ServerChunk`, `ServerMapChunk`, `ServerMapRegion`, `Vec3i`, and serialized `DbChunk.Data` byte arrays alive in Gen2 until the next unload pass, defeated the server's empty-server `GC.Collect()`, and bypassed capacity trimming, all to save a few list headers on infrequent unload passes (128 B on idle background save passes, ~3.4 KB per 32-block chunk crossing). An existing `EnableChunkUnloadingOptimization` key in `tungsten.json` is ignored and removed the next time the config is saved.

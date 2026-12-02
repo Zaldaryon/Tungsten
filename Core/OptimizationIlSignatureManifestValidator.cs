@@ -247,6 +247,20 @@ namespace Tungsten
                 "GenTerraBitArrayOptimization",
                 ResolveGenTerraBitArrayLambda,
                 new[] { "ce8bddb4e59439833da4b30bab795501f642062de123725c5b215be6a6ab0fec" }
+            ),
+            new SignatureRule(
+                "DbPruneOptimization.prune_lambda",
+                nameof(TungstenConfig.EnableDbPruneOptimization),
+                "DbPruneOptimization",
+                ResolveDbPruneBackgroundLambda,
+                new[] { "f1fc0d25383054bf526707525588dc65282f4318d8e512e12776d073ea966152" }
+            ),
+            new SignatureRule(
+                "DbPruneOptimization.prune_chunk_lambda",
+                nameof(TungstenConfig.EnableDbPruneOptimization),
+                "DbPruneOptimization",
+                ResolveDbPruneChunkLambda,
+                new[] { "a7b4a3a021b1cbb55851a66f7cef1e4c1ea25732c7934622f306749d64f655a8" }
             )
         };
 
@@ -573,6 +587,18 @@ namespace Tungsten
         {
             var genTerraType = ResolveTypeCached("Vintagestory.ServerMods.GenTerra", typeCache);
             return GenTerraBitArrayOptimizer.ResolveParallelLambda(genTerraType);
+        }
+
+        private static MethodBase ResolveDbPruneBackgroundLambda(Dictionary<string, Type> typeCache)
+        {
+            var commandsType = ResolveTypeCached("Vintagestory.Server.ServerSystemSupplyChunkCommands", typeCache);
+            return DbPruneOptimizer.ResolvePruneBackgroundLambda(commandsType);
+        }
+
+        private static MethodBase ResolveDbPruneChunkLambda(Dictionary<string, Type> typeCache)
+        {
+            var commandsType = ResolveTypeCached("Vintagestory.Server.ServerSystemSupplyChunkCommands", typeCache);
+            return DbPruneOptimizer.ResolvePruneChunkLambda(commandsType);
         }
 
         /// <summary>
