@@ -261,6 +261,60 @@ namespace Tungsten
                 "DbPruneOptimization",
                 ResolveDbPruneChunkLambda,
                 new[] { "a7b4a3a021b1cbb55851a66f7cef1e4c1ea25732c7934622f306749d64f655a8" }
+            ),
+            new SignatureRule(
+                "ServerAssetsPacketCacheOptimization.SendServerAssets",
+                nameof(TungstenConfig.EnableServerAssetsPacketCacheOptimization),
+                "ServerAssetsPacketCacheOptimization",
+                "Vintagestory.Server.ServerMain",
+                "SendServerAssets",
+                new[] { "IServerPlayer" },
+                new[] { "fb7637037623fe8115b92106707fda3716695c7d59156eb1be6e2f7a2341d818" }
+            ),
+            new SignatureRule(
+                "ServerAssetsPacketCacheOptimization.SendPacket",
+                nameof(TungstenConfig.EnableServerAssetsPacketCacheOptimization),
+                "ServerAssetsPacketCacheOptimization",
+                "Vintagestory.Server.ServerMain",
+                "SendPacket",
+                new[] { "System.Int32", "BoxedPacket" },
+                new[] { "859769254e5dcd4bf1327ddb9c00672bd0d8d5cbe71cc720da077fde4dfdab3e" }
+            ),
+            new SignatureRule(
+                "ServerAssetsPacketCacheOptimization.PreparePacketForSending",
+                nameof(TungstenConfig.EnableServerAssetsPacketCacheOptimization),
+                "ServerAssetsPacketCacheOptimization",
+                "Vintagestory.Server.Network.TcpNetConnection",
+                "PreparePacketForSending",
+                new[] { "BoxedPacket", "System.Boolean", "System.Boolean&" },
+                new[] { "76f8d6ee47551165d6fc2ff3cf6be365b5a89619175b14f6a9590ad151b7afda" }
+            ),
+            new SignatureRule(
+                "ServerAssetsPacketCacheOptimization.HiPerformanceSend",
+                nameof(TungstenConfig.EnableServerAssetsPacketCacheOptimization),
+                "ServerAssetsPacketCacheOptimization",
+                "Vintagestory.Server.Network.TcpNetConnection",
+                "HiPerformanceSend",
+                new[] { "BoxedPacket", "ILogger", "System.Boolean" },
+                new[] { "8a008a6ef0bab2ca80584ac8dcffc214c3a74f93aac035d3fb173aadb81dfc0a" }
+            ),
+            new SignatureRule(
+                "ServerAssetsPacketCacheOptimization.SendPreparedPacket",
+                nameof(TungstenConfig.EnableServerAssetsPacketCacheOptimization),
+                "ServerAssetsPacketCacheOptimization",
+                "Vintagestory.Server.Network.TcpNetConnection",
+                "SendPreparedPacket",
+                new[] { "System.Byte[]", "System.Boolean", "ILogger" },
+                new[] { "10d73dfd7a55cdfa633d2dbdaefd18dc2a01185fc9e751d583f45d0e5c058285" }
+            ),
+            new SignatureRule(
+                "ServerAssetsPacketCacheOptimization.SendPreparedBytes",
+                nameof(TungstenConfig.EnableServerAssetsPacketCacheOptimization),
+                "ServerAssetsPacketCacheOptimization",
+                "Vintagestory.Server.Network.TcpNetConnection",
+                "SendPreparedBytes",
+                new[] { "System.Byte[]", "System.Int32", "System.Boolean" },
+                new[] { "38f380d44c000180a4898995ed39a5d034e783d14a82f7f02e268a30197e85ee" }
             )
         };
 

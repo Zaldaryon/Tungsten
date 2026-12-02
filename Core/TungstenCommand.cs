@@ -37,6 +37,7 @@ namespace Tungsten
                 ["genterrazeroallocoptimization"] = (c, v) => c.EnableGenTerraZeroAllocOptimization = v,
                 ["genterrabitarrayoptimization"] = (c, v) => c.EnableGenTerraBitArrayOptimization = v,
                 ["dbpruneoptimization"] = (c, v) => c.EnableDbPruneOptimization = v,
+                ["serverassetspacketcacheoptimization"] = (c, v) => c.EnableServerAssetsPacketCacheOptimization = v,
                 ["capacitytrimming"] = (c, v) => c.EnableCapacityTrimming = v
             };
 
@@ -246,6 +247,7 @@ namespace Tungsten
             config.EnableGenTerraZeroAllocOptimization = enable;
             config.EnableGenTerraBitArrayOptimization = enable;
             config.EnableDbPruneOptimization = enable;
+            config.EnableServerAssetsPacketCacheOptimization = enable;
 
             mod.Api.StoreModConfig(config, "tungsten.json");
 
@@ -337,7 +339,8 @@ namespace Tungsten
             status.Append("classregistryfrozenoptimization: ").Append(OptState(config.EnableClassRegistryFrozenOptimization, nameof(TungstenConfig.EnableClassRegistryFrozenOptimization))).AppendLine();
             status.Append("genterrazeroallocoptimization: ").Append(OptState(config.EnableGenTerraZeroAllocOptimization, nameof(TungstenConfig.EnableGenTerraZeroAllocOptimization))).Append(" | ");
             status.Append("genterrabitarrayoptimization: ").Append(OptState(config.EnableGenTerraBitArrayOptimization, nameof(TungstenConfig.EnableGenTerraBitArrayOptimization))).AppendLine();
-            status.Append("dbpruneoptimization: ").Append(OptState(config.EnableDbPruneOptimization, nameof(TungstenConfig.EnableDbPruneOptimization))).AppendLine();
+            status.Append("dbpruneoptimization: ").Append(OptState(config.EnableDbPruneOptimization, nameof(TungstenConfig.EnableDbPruneOptimization))).Append(" | ");
+            status.Append("serverassetspacketcacheoptimization: ").Append(OptState(config.EnableServerAssetsPacketCacheOptimization, nameof(TungstenConfig.EnableServerAssetsPacketCacheOptimization))).AppendLine();
             status.AppendLine();
 
             string manifestStatus = !config.EnableIlSignatureManifestValidation

@@ -19,7 +19,7 @@ If you'd like to support my mods and need a server of your own, check out:
 - Keep black-box behavior equivalent to vanilla gameplay logic.
 - Fail safe: if optimization safety checks fail, fallback to vanilla-like paths.
 
-## Optimization Catalog (17)
+## Optimization Catalog (18)
 
 ### Core list reuse
 1. `EnableEntityListReuse`
@@ -54,6 +54,9 @@ If you'd like to support my mods and need a server of your own, check out:
 16. `EnableGenTerraZeroAllocOptimization`
 17. `EnableGenTerraBitArrayOptimization`
 
+### Join packet caching
+18. `EnableServerAssetsPacketCacheOptimization`
+
 ## Key Optimizations Summary
 - `PlaceholderOptimization`:
   - patches `RegistryObject.FillPlaceHolder(string, OrderedDictionary<string,string>)`
@@ -75,6 +78,8 @@ If you'd like to support my mods and need a server of your own, check out:
   - reduces memory waste and improves cache locality for registry lookups
 - `DbPruneOptimization`:
   - patches `/db prune` chunk scanning to pre-index land claims per chunk column, skip remaining chunks of columns already kept, and read only `BlocksPlaced`, `BlocksRemoved`, and `GameVersionCreated` via a minimal protobuf wire reader instead of full `ServerChunk` deserialization
+- `ServerAssetsPacketCacheOptimization`:
+  - caches the prepared (compressed or raw-framed) TCP server assets packet after the first TCP client join so subsequent joins reuse the prepared bytes without re-compressing or re-allocating on every join; singleplayer and custom connection subclasses keep the unmodified vanilla path, and cache entries are cleared on mod disposal and automatically reclaimed by GC if replaced
 
 ## Removed optimizations
 - **Removed** `EnableChunkUnloadingOptimization` - reusing 12 thread-local collections across `ServerSystemUnloadChunks` (`SaveDirtyUnloadedChunks`, `SaveDirtyMapRegions`, `UnloadChunkColumns`, `SendUnloadedChunkUnloads`, `SendOutOfRangeChunkUnloads`) without clearing them on return kept disposed `ServerChunk`, `ServerMapChunk`, `ServerMapRegion`, `Vec3i`, and serialized `DbChunk.Data` byte arrays alive in Gen2 until the next unload pass, defeated the server's empty-server `GC.Collect()`, and bypassed capacity trimming, all to save a few list headers on infrequent unload passes (128 B on idle background save passes, ~3.4 KB per 32-block chunk crossing). An existing `EnableChunkUnloadingOptimization` key in `tungsten.json` is ignored and removed the next time the config is saved.

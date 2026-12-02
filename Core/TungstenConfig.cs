@@ -8,6 +8,7 @@ public class TungstenConfig
     public bool EnableEventManagerListReuse { get; set; } = true;
     public bool EnableChunkLoadingOptimization { get; set; } = true;
     public bool EnableDbPruneOptimization { get; set; } = true;
+    public bool EnableServerAssetsPacketCacheOptimization { get; set; } = true;
     public bool EnableEntitySimulationOptimization { get; set; } = true;
     public bool EnableSendPlayerEntityDeathsOptimization { get; set; } = true;
     public bool EnablePlaceholderOptimization { get; set; } = true;
