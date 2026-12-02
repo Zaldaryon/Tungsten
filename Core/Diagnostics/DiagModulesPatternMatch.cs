@@ -35,38 +35,6 @@ namespace Tungsten.Diagnostics
         }
     }
 
-    public sealed class DiagWildcardFastMatch : IDiagModule
-    {
-        public string ShortName => "wildcardfastmatch";
-        public string DisplayName => "Wildcard FastMatch Optimization";
-        public static volatile bool enabled;
-        public bool Enabled => enabled;
-
-        static long lookups;
-        static long cacheHits;
-        static long startTick;
-
-        public void Enable() { startTick = Environment.TickCount64; enabled = true; }
-        public void Disable() { enabled = false; }
-        public void Reset() { Interlocked.Exchange(ref lookups, 0); Interlocked.Exchange(ref cacheHits, 0); startTick = Environment.TickCount64; }
-
-        public static void OnLookup() { if (enabled) Interlocked.Increment(ref lookups); }
-        public static void OnCacheHit() { if (enabled) Interlocked.Increment(ref cacheHits); }
-
-        public void Dump(ICoreServerAPI api, IServerPlayer caller)
-        {
-            var l = Interlocked.Read(ref lookups);
-            var h = Interlocked.Read(ref cacheHits);
-            var hitRate = l > 0 ? (double)h / l * 100.0 : 0;
-            var elapsed = (Environment.TickCount64 - startTick) / 1000.0;
-
-            DiagLog.Header(api, caller, ShortName);
-            DiagLog.Line(api, caller, $"lookups={l} cacheHits={h} hitRate={hitRate:F1}%");
-            DiagLog.Line(api, caller, $"rate={l / Math.Max(elapsed, 1):F1}/s over {elapsed:F0}s");
-            DiagLog.Footer(api, caller);
-        }
-    }
-
     public sealed class DiagEntityDespawnPacket : IDiagModule
     {
         public string ShortName => "entitydespawnpacket";

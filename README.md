@@ -19,7 +19,7 @@ If you'd like to support my mods and need a server of your own, check out:
 - Keep black-box behavior equivalent to vanilla gameplay logic.
 - Fail safe: if optimization safety checks fail, fallback to vanilla-like paths.
 
-## Optimization Catalog (16)
+## Optimization Catalog (15)
 
 ### Core list reuse
 1. `EnableEntityListReuse`
@@ -40,25 +40,20 @@ If you'd like to support my mods and need a server of your own, check out:
 
 ### Registry and pattern matching
 10. `EnablePlaceholderOptimization`
-11. `EnableWildcardFastMatchOptimization`
 
 ### Entity packets and recipe LINQ (v1.3.0)
-12. `EnableEntityDespawnPacketOptimization`
-13. `EnableRecipeBaseLinqOptimization`
+11. `EnableEntityDespawnPacketOptimization`
+12. `EnableRecipeBaseLinqOptimization`
 
 ### Broadcast, packets, and registry compaction (v1.3.1)
-14. `EnableBroadcastLinqOptimization`
-15. `EnableBulkEntityAttributesPacketOptimization`
-16. `EnableClassRegistryFrozenOptimization`
+13. `EnableBroadcastLinqOptimization`
+14. `EnableBulkEntityAttributesPacketOptimization`
+15. `EnableClassRegistryFrozenOptimization`
 
 ## Key Optimizations Summary
 - `PlaceholderOptimization`:
   - patches `RegistryObject.FillPlaceHolder(string, OrderedDictionary<string,string>)`
   - single-pass placeholder parsing with startup equivalence self-check
-- `WildcardFastMatchOptimization`:
-  - patches `WildcardUtil.fastMatch(string,string)`
-  - compiled regex cache with LRU eviction for `@` patterns only
-  - vanilla 1.22 handles `*` patterns optimally; Tungsten only adds compiled regex for `@`
 - `EntityDespawnPacketOptimization` (v1.3.0):
   - patches `ServerPackets.GetEntityDespawnPacket`
   - single-pass loop replacing 3x LINQ Select().ToArray() chains
@@ -76,6 +71,7 @@ If you'd like to support my mods and need a server of your own, check out:
   - reduces memory waste and improves cache locality for registry lookups
 
 ## Removed optimizations
+- **Removed** `EnableWildcardFastMatchOptimization` - since Vintage Story 1.22.2, vanilla `WildcardUtil.fastMatch` caches `@` regex patterns in `RegexCache` (`ConcurrentDictionary<string, Regex>`) with zero allocation per hit. Intercepting `fastMatch` allocated `needle.Substring(1)` per `@` hit, acquired all dictionary locks via `ConcurrentDictionary.Count` and incremented a shared atomic counter on every lookup, and added Harmony detour overhead to every `*` wildcard call. An existing `EnableWildcardFastMatchOptimization` key in `tungsten.json` is ignored and removed the next time the config is saved.
 - **Removed** `EnableContainerOptimization`, `EnableCookingContainerOptimization`, and `EnableGridRecipeOptimization` - reusing single small temporary lists on methods that still allocate `.ToArray()`, `.Clone()`, or LINQ iterators cost more than vanilla allocation (e.g. `BEContainer.GetNonEmptyContentStacks` and `RecipeBase.MatchesShapeLess` were slower than vanilla) while pinning `ItemStack` references in thread-local lists between calls. Existing keys in `tungsten.json` are ignored and dropped the next time the config is saved.
 - **Removed** `EnablePropickReadingOptimization` - `GetBearingBlocksCached` was dead code in `OreBearingBlockQuantityRelative_Transpiler` (the loop hit `new HashSet<int>()` at IL index 0 and executed `break` before reaching `GetBearingBlocks()` at index 8), did reflection and `int` boxing per call, and keyed its cache only on dictionary `Count`. The remaining `HashSet<int>` reuse only ran on `DiscDepositGenerator.oreBearingBlockQuantityRelative`, which has a single on-demand call path (`DiscDepositGenerator.GetPropickReading`, invoked by `ItemProspectingPick.GenProbeResults`, saving ~336 B per deposit or ~10 KB per 3-block prospecting probe, and 0 calls in normal server ticks). Existing `EnablePropickReadingOptimization` and `EnableDepositGeneratorOptimization` keys in `tungsten.json` are ignored and removed the next time the config is saved.
 - **Removed** `EnableGetDropsListReuse` - reusing the two `List<ItemStack>` instances in `Block.GetDrops` had no reentrancy guard, so a modded `BlockBehavior.GetDrops` calling `GetDrops` on another block cleared the outer call's list and dropped earlier behaviors' items, while pinning the last dropped stacks in thread-local storage between calls. In 3-round interleaved Release microbenchmarks on 1.22.7, the patch was also slower than vanilla (median 366 ns vs 248 ns on tallgrass, 835 ns vs 712 ns on soil) to save 64 to 120 bytes per block break. An existing `EnableGetDropsListReuse` key in `tungsten.json` is ignored and removed the next time the config is saved.
@@ -87,7 +83,7 @@ If you'd like to support my mods and need a server of your own, check out:
 - **Removed** `EnableSendChunksListReuse` - vanilla 1.22 uses `FastList<T>` which already implements zero-allocation clear
 - **Removed** `EnableRegistryResolveExperimentalOptimization` - was 1.21.6-only experimental
 - **Rewritten** `GridRecipeOptimizer` - target moved from `GridRecipe` to `RecipeBase`, list types updated for 1.22 API
-- **Refactored** `WildcardFastMatchOptimization` - vanilla 1.22 has same iterative matcher; now only intercepts `@` regex patterns
+- **Refactored** `WildcardFastMatchOptimization` - vanilla 1.22 has same iterative matcher; intercepted `@` regex patterns only (later removed once vanilla 1.22.2 cached `@` regexes)
 - **Target framework** changed from `net8.0` to `net10.0`
 - **Minimum game version** changed from `1.21.5` to `1.22.0`
 - IL signature manifest must be regenerated (all hashes changed due to .NET 10 recompilation)
@@ -164,7 +160,6 @@ If you'd like to support my mods and need a server of your own, check out:
 - Prefix: `[Tungsten]`
 - Optimization-specific tags, for example:
   - `[PlaceholderOptimization]`
-  - `[WildcardFastMatchOptimization]`
   - `[RuntimeCircuitBreaker]`
   - `[ILSignatureManifest]`
   - `[BenchmarkHarness]`
