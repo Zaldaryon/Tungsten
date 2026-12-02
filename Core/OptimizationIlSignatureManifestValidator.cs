@@ -315,6 +315,141 @@ namespace Tungsten
                 "SendPreparedBytes",
                 new[] { "System.Byte[]", "System.Int32", "System.Boolean" },
                 new[] { "38f380d44c000180a4898995ed39a5d034e783d14a82f7f02e268a30197e85ee" }
+            ),
+            new SignatureRule(
+                "BlockEntityPacketOptimization.getBlockEntityData",
+                nameof(TungstenConfig.EnableBlockEntityPacketOptimization),
+                "BlockEntityPacketOptimization",
+                "Vintagestory.Server.ServerPackets",
+                "getBlockEntityData",
+                new[] { "BlockEntity", "FastMemoryStream", "BinaryWriter" },
+                new[] { "029cc79a3f7861cfaa12dd2d1c6ed76547134977cc2e0476f773620c332356d3" }
+            ),
+            new SignatureRule(
+                "BlockEntityPacketOptimization.BlockEntityToPacket",
+                nameof(TungstenConfig.EnableBlockEntityPacketOptimization),
+                "BlockEntityPacketOptimization",
+                "Vintagestory.Server.ServerSystemBlockSimulation",
+                "BlockEntityToPacket",
+                new[] { "BlockEntity", "FastMemoryStream" },
+                new[] { "ecb707d55006a2e14e4d5bde23cb75fc5970c3dc413ab17e2570aac016b761a1" }
+            ),
+            new SignatureRule(
+                "BlockEntityPacketOptimization.SlotsToTreeAttributes",
+                nameof(TungstenConfig.EnableBlockEntityPacketOptimization),
+                "BlockEntityPacketOptimization",
+                "Vintagestory.API.Common.InventoryBase",
+                "SlotsToTreeAttributes",
+                new[] { "ItemSlot[]", "ITreeAttribute" },
+                new[] { "98ea9a130d4a7c95463376d05dd1a13c5f0a30e198ec8fb49e6e4e64f6bf0cae" }
+            ),
+            new SignatureRule(
+                "BlockEntityPacketOptimization.InWorldContainer_ToTreeAttributes",
+                nameof(TungstenConfig.EnableBlockEntityPacketOptimization),
+                "BlockEntityPacketOptimization",
+                "Vintagestory.GameContent.InWorldContainer",
+                "ToTreeAttributes",
+                new[] { "ITreeAttribute" },
+                new[] { "05b98713584fedbc1a9a44116663cb4f1b2b173b6ba99a0a56a3da91d4a6db0d" }
+            ),
+            new SignatureRule(
+                "BlockEntityPacketOptimization.ItemStack_ToBytes",
+                nameof(TungstenConfig.EnableBlockEntityPacketOptimization),
+                "BlockEntityPacketOptimization",
+                "Vintagestory.API.Common.ItemStack",
+                "ToBytes",
+                new[] { "BinaryWriter" },
+                new[] { "4f77b3c1bacf61b670f7143d32cba9a15f0b709aaa1b196df25ac86de35f4a95" }
+            ),
+            new SignatureRule(
+                "BlockEntityPacketOptimization.TreeAttribute_ToBytes",
+                nameof(TungstenConfig.EnableBlockEntityPacketOptimization),
+                "BlockEntityPacketOptimization",
+                "Vintagestory.API.Datastructures.TreeAttribute",
+                "ToBytes",
+                new[] { "BinaryWriter" },
+                new[] { "6675590e4e7591a8880e3f619b6782c800e5665ed9d64a39fb7786467aff8853" }
+            ),
+            new SignatureRule(
+                "BlockEntityPacketOptimization.BoolAttribute_ToBytes",
+                nameof(TungstenConfig.EnableBlockEntityPacketOptimization),
+                "BlockEntityPacketOptimization",
+                "Vintagestory.API.Datastructures.BoolAttribute",
+                "ToBytes",
+                new[] { "BinaryWriter" },
+                new[] { "ba5741b6991ff0a7fa61f9f389f56c0eaad695c134353096ff0f652f0b0abb31" }
+            ),
+            new SignatureRule(
+                "BlockEntityPacketOptimization.IntAttribute_ToBytes",
+                nameof(TungstenConfig.EnableBlockEntityPacketOptimization),
+                "BlockEntityPacketOptimization",
+                "Vintagestory.API.Datastructures.IntAttribute",
+                "ToBytes",
+                new[] { "BinaryWriter" },
+                new[] { "5522da1960106e558574ef85c8ee77b31566fa01774e341f3da0c59ca3f0b4f5" }
+            ),
+            new SignatureRule(
+                "BlockEntityPacketOptimization.LongAttribute_ToBytes",
+                nameof(TungstenConfig.EnableBlockEntityPacketOptimization),
+                "BlockEntityPacketOptimization",
+                "Vintagestory.API.Datastructures.LongAttribute",
+                "ToBytes",
+                new[] { "BinaryWriter" },
+                new[] { "57b4d7b83fa03e0d05726c00a67b25365ca1651c9b58fe97c635065194053e0a" }
+            ),
+            new SignatureRule(
+                "BlockEntityPacketOptimization.FloatAttribute_ToBytes",
+                nameof(TungstenConfig.EnableBlockEntityPacketOptimization),
+                "BlockEntityPacketOptimization",
+                "Vintagestory.API.Datastructures.FloatAttribute",
+                "ToBytes",
+                new[] { "BinaryWriter" },
+                new[] { "d058933542eb697214ca99005b438233329b5afb4ecb3762575c9f0e3c79e6a5" }
+            ),
+            new SignatureRule(
+                "BlockEntityPacketOptimization.DoubleAttribute_ToBytes",
+                nameof(TungstenConfig.EnableBlockEntityPacketOptimization),
+                "BlockEntityPacketOptimization",
+                "Vintagestory.API.Datastructures.DoubleAttribute",
+                "ToBytes",
+                new[] { "BinaryWriter" },
+                new[] { "425a6a2739d9427a8538b203f9c02760f30bfd0e05f6f19b4b0596b8cc794e17" }
+            ),
+            new SignatureRule(
+                "BlockEntityPacketOptimization.StringAttribute_ToBytes",
+                nameof(TungstenConfig.EnableBlockEntityPacketOptimization),
+                "BlockEntityPacketOptimization",
+                "Vintagestory.API.Datastructures.StringAttribute",
+                "ToBytes",
+                new[] { "BinaryWriter" },
+                new[] { "ca2937abd58ef6a4817bcc6667d7b7c126729cd62964e6df124897d7b59c35fb" }
+            ),
+            new SignatureRule(
+                "BlockEntityPacketOptimization.ByteArrayAttribute_ToBytes",
+                nameof(TungstenConfig.EnableBlockEntityPacketOptimization),
+                "BlockEntityPacketOptimization",
+                "Vintagestory.API.Datastructures.ByteArrayAttribute",
+                "ToBytes",
+                new[] { "BinaryWriter" },
+                new[] { "f0601cb9d2d2e76c803eb878526d245b97b048cbc5df8e8754aec4577a712491" }
+            ),
+            new SignatureRule(
+                "BlockEntityPacketOptimization.StringArrayAttribute_ToBytes",
+                nameof(TungstenConfig.EnableBlockEntityPacketOptimization),
+                "BlockEntityPacketOptimization",
+                "Vintagestory.API.Datastructures.StringArrayAttribute",
+                "ToBytes",
+                new[] { "BinaryWriter" },
+                new[] { "33f341f4ce6daf2b3f544879c9699eb2d87cd331b78655a5ee9962f4723d3f7f" }
+            ),
+            new SignatureRule(
+                "BlockEntityPacketOptimization.ItemstackAttribute_ToBytes",
+                nameof(TungstenConfig.EnableBlockEntityPacketOptimization),
+                "BlockEntityPacketOptimization",
+                "Vintagestory.API.Datastructures.ItemstackAttribute",
+                "ToBytes",
+                new[] { "BinaryWriter" },
+                new[] { "35cbd3da8c2c5ea6dbac76a111b73c484b6c8a3e736d00d4757d6963222355cf" }
             )
         };
 

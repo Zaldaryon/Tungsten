@@ -376,6 +376,18 @@ namespace Tungsten
                 }
             }
 
+            if (ShouldEnable(config.EnableBlockEntityPacketOptimization, nameof(TungstenConfig.EnableBlockEntityPacketOptimization)))
+            {
+                try
+                {
+                    BlockEntityPacketOptimizer.ApplyPatches(harmony, api);
+                }
+                catch (Exception ex)
+                {
+                    Api.Logger.Error("[Tungsten] [BlockEntityPacket] " + ex.Message);
+                }
+            }
+
             var tungstenCommand = new TungstenCommand(this, config);
 
             // Pre-warm all ThreadLocal instances to eliminate cold-start allocation burst
@@ -534,6 +546,10 @@ namespace Tungsten
                     .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
                     .HandleWith(args => tungstenCommand.Execute(args))
                 .EndSubCommand()
+                .BeginSubCommand("blockentitypacketoptimization")
+                    .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
+                    .HandleWith(args => tungstenCommand.Execute(args))
+                .EndSubCommand()
                 .BeginSubCommand("capacitytrimming")
                     .WithDescription("Trim oversized reusable collections (applied immediately)")
                     .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
@@ -571,8 +587,9 @@ namespace Tungsten
             CountOptimization(config.EnableGenTerraBitArrayOptimization, nameof(TungstenConfig.EnableGenTerraBitArrayOptimization), "GenTerraBitArrayOptimization");
             CountOptimization(config.EnableDbPruneOptimization, nameof(TungstenConfig.EnableDbPruneOptimization), "DbPruneOptimization");
             CountOptimization(config.EnableServerAssetsPacketCacheOptimization, nameof(TungstenConfig.EnableServerAssetsPacketCacheOptimization), "ServerAssetsPacketCacheOptimization");
+            CountOptimization(config.EnableBlockEntityPacketOptimization, nameof(TungstenConfig.EnableBlockEntityPacketOptimization), "BlockEntityPacketOptimization");
 
-            string msg = $"[Tungsten] Initialized ({enabled}/18 optimizations enabled)";
+            string msg = $"[Tungsten] Initialized ({enabled}/19 optimizations enabled)";
             if (disabled.Count > 0) msg += $" - Disabled: {string.Join(", ", disabled)}";
             Api.Logger.Notification(msg);
         }
@@ -606,6 +623,7 @@ namespace Tungsten
             GenTerraZeroAllocOptimizer.Dispose();
             DbPruneOptimizer.Dispose();
             ServerAssetsPacketCacheOptimizer.Dispose();
+            BlockEntityPacketOptimizer.Dispose();
 
             // Dispose all ThreadLocal instances to prevent resource leaks (v1.10.0)
             int threadLocalCount = ThreadLocalRegistry.DisposeAll();
@@ -836,6 +854,7 @@ namespace Tungsten
                 restartRequired |= oldConfig.EnableGenTerraBitArrayOptimization != config.EnableGenTerraBitArrayOptimization;
                 restartRequired |= oldConfig.EnableDbPruneOptimization != config.EnableDbPruneOptimization;
                 restartRequired |= oldConfig.EnableServerAssetsPacketCacheOptimization != config.EnableServerAssetsPacketCacheOptimization;
+                restartRequired |= oldConfig.EnableBlockEntityPacketOptimization != config.EnableBlockEntityPacketOptimization;
                 restartRequired |= oldConfig.EnableBroadcastLinqOptimization != config.EnableBroadcastLinqOptimization;
                 restartRequired |= oldConfig.EnableBulkEntityAttributesPacketOptimization != config.EnableBulkEntityAttributesPacketOptimization;
                 restartRequired |= oldConfig.EnableClassRegistryFrozenOptimization != config.EnableClassRegistryFrozenOptimization;

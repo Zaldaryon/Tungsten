@@ -79,6 +79,15 @@
     <SkipMethod type="Tungsten.ServerAssetsPacketCacheOptimizer" name="ApplyPatches" />
     <SkipMethod type="Tungsten.ServerAssetsPacketCacheOptimizer" name="SendServerAssets_Transpiler" />
     <SkipMethod type="Tungsten.ServerAssetsPacketCacheOptimizer" name="SendServerAssetsPacket" />
+    <SkipMethod type="Tungsten.BlockEntityPacketOptimizer" name="ApplyPatches" />
+    <SkipMethod type="Tungsten.BlockEntityPacketOptimizer" name="GetBlockEntityData_Transpiler" />
+    <SkipMethod type="Tungsten.BlockEntityPacketOptimizer" name="BlockEntityToPacket_Transpiler" />
+    <SkipMethod type="Tungsten.BlockEntityPacketOptimizer" name="InWorldContainer_ToTreeAttributes_Transpiler" />
+    <SkipMethod type="Tungsten.BlockEntityPacketOptimizer" name="SlotsToTreeAttributes_Prefix" />
+    <SkipMethod type="Tungsten.BlockEntityPacketOptimizer" name="SlotsToTreeAttributes_PatchObserver_Transpiler" />
+    <SkipMethod type="Tungsten.BlockEntityPacketOptimizer" name="SerializeBlockEntity" />
+    <SkipMethod type="Tungsten.BlockEntityPacketOptimizer" name="SerializeBlockEntityToStream" />
+    <SkipMethod type="Tungsten.BlockEntityPacketOptimizer" name="AcquireChildTree" />
   </Module>
 
   <AssemblySearchPath path="$(InPath)" />
