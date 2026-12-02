@@ -84,7 +84,7 @@ dotnet build Tungsten.csproj -c Release -v quiet -p:DeployMod=false /p:RestoreSo
 MOD_VERSION="$(grep -oP '"version"\s*:\s*"\K[^"]+' modinfo.json)"
 ZIP_PATH="$SCRIPT_DIR/bin/Tungsten-${MOD_VERSION}.zip"
 
-# The csproj Package target builds bin/Tungsten.zip (dll, modinfo, icon, native/**)
+# The csproj Package target builds bin/Tungsten.zip (dll, modinfo, icon)
 if [[ ! -f "$SCRIPT_DIR/bin/Tungsten.zip" ]]; then
     echo "Error: bin/Tungsten.zip was not produced by the build"
     exit 1
