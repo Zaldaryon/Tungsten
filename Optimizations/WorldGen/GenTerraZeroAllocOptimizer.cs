@@ -1,6 +1,7 @@
 using HarmonyLib;
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Reflection;
 using System.Reflection.Emit;
@@ -12,354 +13,554 @@ using Vintagestory.API.Server;
 namespace Tungsten
 {
     /// <summary>
-    /// Phase A1: Eliminates array allocations in ForColumn (2048/chunk) and
-    /// GetInterpolatedOctaves (8/chunk) by replacing newarr IL with ThreadStatic pool loads.
-    /// 
-    /// Gain: 8-10% GenTerra speedup from GC pause elimination + reduced allocation overhead.
+    /// Eliminates per-column array allocations inside GenTerra's NewNormalizedSimplexFractalNoise.ForColumn path:
+    /// - Captures GenTerra's private terrainNoise instance via a one-time postfix on GenTerra.initWorldGen()
+    ///   (and any already-initialized GenTerra instance).
+    /// - Scopes ColumnNoise..ctor array pooling strictly to calls whose terrainNoise matches GenTerra's
+    ///   instance via a single ReferenceEquals check at constructor entry, so external callers and mods
+    ///   holding multiple ColumnNoise instances on one thread never alias and never touch TLS.
+    /// - Consolidates all per-thread buffers into a single [ThreadStatic] ColumnPoolState loaded once per
+    ///   GenTerra column, with size-indexed buckets (0..MaxOctaveBucketSize - 1) for OctaveEntry[] and
+    ///   PastEvaluation[] (preserving exact array.Length for Noise/NoiseSign) and bounded scratch reuse
+    ///   for the non-escaping double[] and int[] constructor buffers.
+    /// - Leaves GenTerra.generate() and its Parallel.For lambda unpatched in normal gameplay (A/B diagnostic
+    ///   patches attach only while DiagGenTerraZeroAlloc is enabled).
     /// </summary>
-    public class GenTerraZeroAllocOptimizer
+    public sealed class GenTerraZeroAllocOptimizer
     {
-        private readonly ICoreServerAPI api;
+        private const string CircuitKey = "GenTerraZeroAllocOptimization";
+        private const int MaxOctaveBucketSize = 32;
 
-        // ForColumn pools: one OctaveEntry[] and one PastEvaluation[] per thread
-        // Resized conditionally when numActive changes (rare - typically constant per chunk)
-        [ThreadStatic] private static Array s_octaveEntryPool;
-        [ThreadStatic] private static Array s_pastEvalPool;
-        [ThreadStatic] private static int s_pooledSize;
+        private static ICoreServerAPI staticApi;
+        private static Harmony activeHarmony;
+        private static volatile bool applied;
+        private static volatile bool circuitActive;
+        private static volatile bool columnNoiseTranspilerSucceeded;
+        private static int disableLogGate;
 
-        // GetInterpolatedOctaves pools: need 4 distinct amp arrays + 4 distinct threshold arrays
-        // because GenTerra.generate() calls GetInterpolatedOctaves 4 times and keeps ALL references alive
-        // simultaneously for BiLerp in the Parallel.For loop.
-        [ThreadStatic] private static double[][] s_ampsCorners;   // [4] distinct arrays
-        [ThreadStatic] private static double[][] s_threshCorners; // [4] distinct arrays
-        [ThreadStatic] private static int s_cornerCounter;        // rotates 0→1→2→3→0...
+        private static NewNormalizedSimplexFractalNoise genTerraTerrainNoise;
+        private static FieldInfo terrainNoiseField;
+        private static MethodInfo initWorldGenMethod;
+        private static MethodInfo generateMethod;
+        private static Type octaveEntryType;
+        private static Type pastEvalType;
+        private static bool diagnosticPatchAttached;
+        private static readonly Lock diagPatchLock = new();
 
-        private static Type s_octaveEntryType;
-        private static Type s_pastEvalType;
+        [ThreadStatic] private static ColumnPoolState threadPoolState;
+
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public sealed class ColumnPoolState
+        {
+            internal double[] ScratchDoubles;
+            internal int[] ScratchInts;
+            internal readonly Array[] OctaveEntryBuckets = new Array[MaxOctaveBucketSize];
+            internal readonly Array[] PastEvalBuckets = new Array[MaxOctaveBucketSize];
+
+            internal ColumnPoolState() { }
+        }
 
         public GenTerraZeroAllocOptimizer(ICoreServerAPI api)
         {
-            this.api = api;
+            staticApi = api;
         }
 
-        public void CleanupOnFailure() { }
+        public static string GetRuntimeStatus()
+        {
+            if (!applied)
+                return "inactive";
+
+            if (!circuitActive || !OptimizationRuntimeCircuitBreaker.ShouldRun(CircuitKey))
+                return "disabled by circuit-breaker";
+
+            return columnNoiseTranspilerSucceeded ? "active" : "inactive";
+        }
+
+        public static void Dispose()
+        {
+            DetachDiagnosticPatch();
+            applied = false;
+            circuitActive = false;
+            columnNoiseTranspilerSucceeded = false;
+            genTerraTerrainNoise = null;
+            terrainNoiseField = null;
+            initWorldGenMethod = null;
+            generateMethod = null;
+            activeHarmony = null;
+            staticApi = null;
+            Diagnostics.DiagGenTerraZeroAlloc.s_usePoolThisPass = true;
+        }
 
         public void ApplyPatches(Harmony harmony)
         {
-            // Resolve nested types
+            activeHarmony = harmony;
+            applied = true;
+            disableLogGate = 0;
+            columnNoiseTranspilerSucceeded = false;
+            genTerraTerrainNoise = null;
+            circuitActive = OptimizationRuntimeCircuitBreaker.ShouldRun(CircuitKey);
+
+            if (!circuitActive)
+                return;
+
+            var genTerraType = AccessTools.TypeByName("Vintagestory.ServerMods.GenTerra");
+            if (genTerraType == null)
+            {
+                Disable("GenTerra type not found");
+                return;
+            }
+
+            terrainNoiseField = AccessTools.Field(genTerraType, "terrainNoise");
+            initWorldGenMethod = AccessTools.Method(genTerraType, "initWorldGen");
+            generateMethod = AccessTools.Method(genTerraType, "generate");
+
             var columnNoiseType = typeof(NewNormalizedSimplexFractalNoise).GetNestedType(
                 "ColumnNoise", BindingFlags.Public | BindingFlags.NonPublic);
-            if (columnNoiseType == null)
-            {
-                api.Logger.Warning("[Tungsten] [GenTerraZeroAlloc] ColumnNoise type not found");
-                return;
-            }
+            octaveEntryType = columnNoiseType?.GetNestedType("OctaveEntry", BindingFlags.NonPublic);
+            pastEvalType = columnNoiseType?.GetNestedType("PastEvaluation", BindingFlags.NonPublic);
 
-            s_octaveEntryType = columnNoiseType.GetNestedType("OctaveEntry", BindingFlags.NonPublic);
-            s_pastEvalType = columnNoiseType.GetNestedType("PastEvaluation", BindingFlags.NonPublic);
-            if (s_octaveEntryType == null || s_pastEvalType == null)
-            {
-                api.Logger.Warning("[Tungsten] [GenTerraZeroAlloc] Nested struct types not found");
-                return;
-            }
-            api.Logger.Notification($"[Tungsten] [GenTerraZeroAlloc] Types resolved: OE={s_octaveEntryType.FullName}, PE={s_pastEvalType.FullName}");
-
-            // Patch ColumnNoise constructor (replaces newarr with pool load)
-            var ctorParams = new[] {
-                typeof(NewNormalizedSimplexFractalNoise), typeof(double),
-                typeof(double[]), typeof(double[]), typeof(double), typeof(double)
-            };
-            var columnNoiseCtor = AccessTools.Constructor(columnNoiseType, ctorParams);
-            if (columnNoiseCtor == null)
-            {
-                api.Logger.Warning("[Tungsten] [GenTerraZeroAlloc] ColumnNoise constructor not found");
-                return;
-            }
-
-            harmony.Patch(columnNoiseCtor,
-                transpiler: new HarmonyMethod(typeof(GenTerraZeroAllocOptimizer), nameof(ColumnNoiseCtor_Transpiler)));
-
-            // Patch GetInterpolatedOctaves (replaces newarr double with pool load)
-            var genTerraType = AccessTools.TypeByName("Vintagestory.ServerMods.GenTerra");
-            if (genTerraType != null)
-            {
-                var getInterpMethod = AccessTools.Method(genTerraType, "GetInterpolatedOctaves");
-                if (getInterpMethod != null)
+            var columnNoiseCtor = columnNoiseType != null
+                ? AccessTools.Constructor(columnNoiseType, new[]
                 {
-                    harmony.Patch(getInterpMethod,
-                        transpiler: new HarmonyMethod(typeof(GenTerraZeroAllocOptimizer), nameof(GetInterpolatedOctaves_Transpiler)));
+                    typeof(NewNormalizedSimplexFractalNoise), typeof(double),
+                    typeof(double[]), typeof(double[]), typeof(double), typeof(double)
+                })
+                : null;
+
+            if (terrainNoiseField == null || initWorldGenMethod == null || columnNoiseCtor == null ||
+                octaveEntryType == null || pastEvalType == null)
+            {
+                Disable("GenTerra or ColumnNoise reflection targets not found");
+                return;
+            }
+
+            var initPostfix = new HarmonyMethod(typeof(GenTerraZeroAllocOptimizer), nameof(InitWorldGen_Postfix));
+            var ctorTranspiler = new HarmonyMethod(typeof(GenTerraZeroAllocOptimizer), nameof(ColumnNoiseCtor_Transpiler));
+
+            try
+            {
+                harmony.Patch(initWorldGenMethod, postfix: initPostfix);
+
+                // If GenTerra already initialized before ApplyPatches ran, capture its terrainNoise immediately.
+                object existingGenTerra = staticApi?.ModLoader?.GetModSystem("Vintagestory.ServerMods.GenTerra");
+                if (existingGenTerra != null)
+                {
+                    CaptureTerrainNoise(existingGenTerra);
                 }
 
-                // Patch generate() for A/B timing instrumentation
-                var generateMethod = AccessTools.Method(genTerraType, "generate");
-                if (generateMethod != null)
-                {
-                    s_generateMethod = generateMethod;
-                    harmony.Patch(generateMethod,
-                        prefix: new HarmonyMethod(typeof(GenTerraZeroAllocOptimizer), nameof(Generate_Prefix)),
-                        postfix: new HarmonyMethod(typeof(GenTerraZeroAllocOptimizer), nameof(Generate_Postfix)));
-                }
-            }
+                harmony.Patch(columnNoiseCtor, transpiler: ctorTranspiler);
 
-            api.Logger.Notification("[Tungsten] [GenTerraZeroAlloc] Patches applied: ForColumn + GetInterpolatedOctaves");
+                if (!columnNoiseTranspilerSucceeded || !circuitActive)
+                {
+                    harmony.Unpatch(initWorldGenMethod, HarmonyPatchType.Postfix, harmony.Id);
+                    genTerraTerrainNoise = null;
+                    return;
+                }
+
+                staticApi?.Logger?.Notification("[Tungsten] [GenTerraZeroAlloc] Patches applied: scoped ColumnNoise pooling for GenTerra");
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    harmony.Unpatch(initWorldGenMethod, HarmonyPatchType.Postfix, harmony.Id);
+                }
+                catch
+                {
+                    // Best-effort rollback
+                }
+                genTerraTerrainNoise = null;
+                Disable($"Patch registration failed: {ex.GetType().Name} {ex.Message}");
+            }
+        }
+
+        private static void InitWorldGen_Postfix(object __instance)
+        {
+            CaptureTerrainNoise(__instance);
+        }
+
+        private static void CaptureTerrainNoise(object genTerraInstance)
+        {
+            if (genTerraInstance == null || terrainNoiseField == null)
+                return;
+
+            genTerraTerrainNoise = terrainNoiseField.GetValue(genTerraInstance) as NewNormalizedSimplexFractalNoise;
         }
 
         /// <summary>
-        /// Transpiler for ColumnNoise constructor: replaces the two newarr instructions
-        /// with calls to GetPooledOctaveEntries/GetPooledPastEvaluations.
-        /// The size argument (already on stack) is consumed by our method instead of newarr.
+        /// Transpiler for ColumnNoise constructor: calls TryGetGenTerraPool(terrainNoise) once at entry
+        /// and stores the ColumnPoolState in a local variable. Each of the 4 array allocations branches
+        /// on that local, sending external callers straight to the original newarr instruction with
+        /// zero TLS lookups and zero aliasing.
         /// </summary>
-        [HarmonyTranspiler]
-        public static IEnumerable<CodeInstruction> ColumnNoiseCtor_Transpiler(IEnumerable<CodeInstruction> instructions)
+        private static IEnumerable<CodeInstruction> ColumnNoiseCtor_Transpiler(IEnumerable<CodeInstruction> instructions, ILGenerator il)
         {
             var codes = new List<CodeInstruction>(instructions);
-            int replaced = 0;
-
-            // Debug: log all newarr instructions found
-            var logger = TungstenMod.Instance?.Api?.Logger;
-            for (int i = 0; i < codes.Count; i++)
+            if (codes.Count == 0)
             {
-                if (codes[i].opcode == OpCodes.Newarr)
-                {
-                    var operandType = codes[i].operand as Type;
-                    logger?.Notification($"[Tungsten] [GenTerraZeroAlloc] ColumnNoise .ctor newarr[{i}]: {operandType?.FullName ?? "null"} (match OE={operandType == s_octaveEntryType}, PE={operandType == s_pastEvalType})");
-                }
-            }
-
-            for (int i = 0; i < codes.Count; i++)
-            {
-                if (codes[i].opcode == OpCodes.Newarr)
-                {
-                    var arrayType = codes[i].operand as Type;
-                    if (arrayType == null) continue;
-
-                    if (arrayType == s_octaveEntryType)
-                    {
-                        codes[i] = new CodeInstruction(OpCodes.Call,
-                            AccessTools.Method(typeof(GenTerraZeroAllocOptimizer), nameof(GetPooledOctaveEntries)));
-                        codes.Insert(i + 1, new CodeInstruction(OpCodes.Castclass, s_octaveEntryType.MakeArrayType()));
-                        i++;
-                        replaced++;
-                    }
-                    else if (arrayType == s_pastEvalType)
-                    {
-                        codes[i] = new CodeInstruction(OpCodes.Call,
-                            AccessTools.Method(typeof(GenTerraZeroAllocOptimizer), nameof(GetPooledPastEvaluations)));
-                        codes.Insert(i + 1, new CodeInstruction(OpCodes.Castclass, s_pastEvalType.MakeArrayType()));
-                        i++;
-                        replaced++;
-                    }
-                }
-            }
-
-            if (replaced != 2)
-            {
-                logger?.Warning(
-                    $"[Tungsten] [GenTerraZeroAlloc] ColumnNoise: Expected 2 newarr replacements, found {replaced}. Optimization NOT fully active.");
-            }
-            else
-            {
-                logger?.Notification($"[Tungsten] [GenTerraZeroAlloc] ColumnNoise transpiler: {replaced} newarr replaced successfully.");
-            }
-
-            return codes;
-        }
-
-        /// <summary>
-        /// Transpiler for GetInterpolatedOctaves: replaces 2× newarr double with pool loads.
-        /// </summary>
-        [HarmonyTranspiler]
-        public static IEnumerable<CodeInstruction> GetInterpolatedOctaves_Transpiler(IEnumerable<CodeInstruction> instructions)
-        {
-            var codes = new List<CodeInstruction>(instructions);
-            int replaced = 0;
-
-            for (int i = 0; i < codes.Count; i++)
-            {
-                if (codes[i].opcode == OpCodes.Newarr && (Type)codes[i].operand == typeof(double))
-                {
-                    if (replaced == 0)
-                    {
-                        // First newarr double → amps array
-                        codes[i] = new CodeInstruction(OpCodes.Call,
-                            AccessTools.Method(typeof(GenTerraZeroAllocOptimizer), nameof(GetPooledAmps)));
-                    }
-                    else if (replaced == 1)
-                    {
-                        // Second newarr double → thresholds array
-                        codes[i] = new CodeInstruction(OpCodes.Call,
-                            AccessTools.Method(typeof(GenTerraZeroAllocOptimizer), nameof(GetPooledThresholds)));
-                    }
-                    replaced++;
-                }
-            }
-
-            if (replaced != 2)
-            {
-                TungstenMod.Instance?.Api?.Logger.Warning(
-                    $"[Tungsten] [GenTerraZeroAlloc] GetInterpolatedOctaves: Expected 2 newarr double, found {replaced}. Optimization disabled.");
+                Disable("ColumnNoise .ctor has empty IL");
                 return instructions;
             }
 
-            return codes;
+            var tryGetPoolMethod = AccessTools.Method(typeof(GenTerraZeroAllocOptimizer), nameof(TryGetGenTerraPool));
+            var getDoublesMethod = AccessTools.Method(typeof(GenTerraZeroAllocOptimizer), nameof(GetPooledScratchDoubles));
+            var getIntsMethod = AccessTools.Method(typeof(GenTerraZeroAllocOptimizer), nameof(GetPooledScratchInts));
+            var getOctavesMethod = AccessTools.Method(typeof(GenTerraZeroAllocOptimizer), nameof(GetPooledOctaveEntries));
+            var getPastEvalsMethod = AccessTools.Method(typeof(GenTerraZeroAllocOptimizer), nameof(GetPooledPastEvaluations));
+
+            LocalBuilder poolLocal = il.DeclareLocal(typeof(ColumnPoolState));
+
+            int replacedDoubles = 0;
+            int replacedInts = 0;
+            int replacedOctaves = 0;
+            int replacedPastEvals = 0;
+
+            var output = new List<CodeInstruction>(codes.Count + 40);
+
+            // Prologue: poolLocal = TryGetGenTerraPool(terrainNoise).
+            // Leave any existing labels on codes[0] untouched so backward branches cannot re-enter prologue.
+            output.Add(new CodeInstruction(OpCodes.Ldarg_1));
+            output.Add(new CodeInstruction(OpCodes.Call, tryGetPoolMethod));
+            output.Add(new CodeInstruction(OpCodes.Stloc, poolLocal));
+
+            for (int i = 0; i < codes.Count; i++)
+            {
+                CodeInstruction instruction = codes[i];
+                if (instruction.opcode == OpCodes.Newarr && instruction.operand is Type elementType)
+                {
+                    MethodInfo helper = null;
+                    Type castTarget = null;
+
+                    if (elementType == typeof(double))
+                    {
+                        helper = getDoublesMethod;
+                        replacedDoubles++;
+                    }
+                    else if (elementType == typeof(int))
+                    {
+                        helper = getIntsMethod;
+                        replacedInts++;
+                    }
+                    else if (elementType == octaveEntryType)
+                    {
+                        helper = getOctavesMethod;
+                        castTarget = octaveEntryType.MakeArrayType();
+                        replacedOctaves++;
+                    }
+                    else if (elementType == pastEvalType)
+                    {
+                        helper = getPastEvalsMethod;
+                        castTarget = pastEvalType.MakeArrayType();
+                        replacedPastEvals++;
+                    }
+
+                    if (helper != null)
+                    {
+                        Label vanillaLabel = il.DefineLabel();
+                        Label doneLabel = il.DefineLabel();
+
+                        // Stack on entry: [..., int32 size]
+                        var loadPoolCheck = new CodeInstruction(OpCodes.Ldloc, poolLocal)
+                        {
+                            labels = instruction.labels,
+                            blocks = instruction.blocks
+                        };
+                        output.Add(loadPoolCheck);
+                        output.Add(new CodeInstruction(OpCodes.Brfalse_S, vanillaLabel));
+                        output.Add(new CodeInstruction(OpCodes.Ldloc, poolLocal));
+                        output.Add(new CodeInstruction(OpCodes.Call, helper));
+                        if (castTarget != null)
+                        {
+                            output.Add(new CodeInstruction(OpCodes.Castclass, castTarget));
+                        }
+                        output.Add(new CodeInstruction(OpCodes.Br_S, doneLabel));
+
+                        var vanillaNewarr = new CodeInstruction(OpCodes.Newarr, elementType);
+                        vanillaNewarr.labels.Add(vanillaLabel);
+                        output.Add(vanillaNewarr);
+
+                        var doneNop = new CodeInstruction(OpCodes.Nop);
+                        doneNop.labels.Add(doneLabel);
+                        output.Add(doneNop);
+                        continue;
+                    }
+                }
+
+                output.Add(instruction);
+            }
+
+            if (replacedDoubles != 1 || replacedInts != 1 || replacedOctaves != 1 || replacedPastEvals != 1)
+            {
+                Disable(
+                    $"ColumnNoise .ctor anchor mismatch (double={replacedDoubles}, int={replacedInts}, octave={replacedOctaves}, pastEval={replacedPastEvals})");
+                return instructions;
+            }
+
+            columnNoiseTranspilerSucceeded = true;
+            staticApi?.Logger?.Debug("[Tungsten] [GenTerraZeroAlloc] ColumnNoise transpiler applied (4 scoped array pools).");
+            return output;
         }
 
-        // --- A/B Timing instrumentation for generate() ---
-        // When diagnostics enabled: runs generate() TWICE per chunk (A then B) on same data.
-        // The Prefix captures args, runs path A with timing, then runs path B with timing,
-        // records both, then skips the original (since A already produced the correct result).
+        // --- Scoped pool access methods (called from transpiled ColumnNoise..ctor IL) ---
 
-        [ThreadStatic] private static long s_generateStartTicks;
-        [ThreadStatic] private static long s_generateStartAlloc;
-        [ThreadStatic] private static bool s_inBenchmarkRerun;
-        [ThreadStatic] private static bool s_runAFirst; // alternates to cancel cache bias
-        [ThreadStatic] private static bool s_prefixRan;  // guards against enable race
-        private static long s_orderSequence;
-
-        [HarmonyPrefix]
-        public static void Generate_Prefix()
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static ColumnPoolState TryGetGenTerraPool(NewNormalizedSimplexFractalNoise terrainNoise)
         {
-            if (!Diagnostics.DiagGenTerraZeroAlloc.enabled || s_inBenchmarkRerun)
+            if (!ReferenceEquals(terrainNoise, genTerraTerrainNoise) ||
+                !circuitActive ||
+                !Diagnostics.DiagGenTerraZeroAlloc.s_usePoolThisPass)
             {
-                s_prefixRan = false;
+                return null;
+            }
+
+            return threadPoolState ?? CreateThreadPoolState();
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static ColumnPoolState CreateThreadPoolState()
+        {
+            var state = new ColumnPoolState();
+            threadPoolState = state;
+            return state;
+        }
+
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static double[] GetPooledScratchDoubles(int size, ColumnPoolState pool)
+        {
+            if ((uint)size > MaxOctaveBucketSize)
+                return new double[size];
+
+            double[] buffer = pool.ScratchDoubles;
+            if (buffer != null && buffer.Length >= size)
+                return buffer;
+
+            return CreateScratchDoubles(size, pool);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static double[] CreateScratchDoubles(int size, ColumnPoolState pool)
+        {
+            var buffer = new double[size];
+            pool.ScratchDoubles = buffer;
+            return buffer;
+        }
+
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static int[] GetPooledScratchInts(int size, ColumnPoolState pool)
+        {
+            if ((uint)size > MaxOctaveBucketSize)
+                return new int[size];
+
+            int[] buffer = pool.ScratchInts;
+            if (buffer != null && buffer.Length >= size)
+                return buffer;
+
+            return CreateScratchInts(size, pool);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static int[] CreateScratchInts(int size, ColumnPoolState pool)
+        {
+            var buffer = new int[size];
+            pool.ScratchInts = buffer;
+            return buffer;
+        }
+
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Array GetPooledOctaveEntries(int size, ColumnPoolState pool)
+        {
+            if ((uint)size < MaxOctaveBucketSize)
+            {
+                Array cached = pool.OctaveEntryBuckets[size];
+                if (cached != null)
+                    return cached;
+
+                return CreateAndCacheOctaveEntries(size, pool);
+            }
+
+            return CreateUnpooledOctaveEntries(size);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static Array CreateAndCacheOctaveEntries(int size, ColumnPoolState pool)
+        {
+            Array created = Array.CreateInstance(octaveEntryType, size);
+            pool.OctaveEntryBuckets[size] = created;
+            return created;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static Array CreateUnpooledOctaveEntries(int size)
+        {
+            return Array.CreateInstance(octaveEntryType, size);
+        }
+
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Array GetPooledPastEvaluations(int size, ColumnPoolState pool)
+        {
+            if ((uint)size < MaxOctaveBucketSize)
+            {
+                Array cached = pool.PastEvalBuckets[size];
+                if (cached != null)
+                    return cached;
+
+                return CreateAndCachePastEvaluations(size, pool);
+            }
+
+            return CreateUnpooledPastEvaluations(size);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static Array CreateAndCachePastEvaluations(int size, ColumnPoolState pool)
+        {
+            Array created = Array.CreateInstance(pastEvalType, size);
+            pool.PastEvalBuckets[size] = created;
+            return created;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static Array CreateUnpooledPastEvaluations(int size)
+        {
+            return Array.CreateInstance(pastEvalType, size);
+        }
+
+        // --- On-demand A/B diagnostic instrumentation for GenTerra.generate() ---
+        // Attached only while DiagGenTerraZeroAlloc is explicitly enabled so normal gameplay
+        // keeps GenTerra.generate() completely unpatched (no per-chunk boxing or PGO loss).
+
+        internal static void AttachDiagnosticPatch()
+        {
+            lock (diagPatchLock)
+            {
+                if (diagnosticPatchAttached || !circuitActive || activeHarmony == null || generateMethod == null)
+                    return;
+
+                try
+                {
+                    activeHarmony.Patch(generateMethod,
+                        prefix: new HarmonyMethod(typeof(GenTerraZeroAllocOptimizer), nameof(Generate_Prefix)),
+                        postfix: new HarmonyMethod(typeof(GenTerraZeroAllocOptimizer), nameof(Generate_Postfix)));
+                    diagnosticPatchAttached = true;
+                }
+                catch (Exception ex)
+                {
+                    staticApi?.Logger?.Warning($"[Tungsten] [GenTerraZeroAlloc] Failed to attach diagnostic patch: {ex.Message}");
+                }
+            }
+        }
+
+        internal static void DetachDiagnosticPatch()
+        {
+            lock (diagPatchLock)
+            {
+                if (!diagnosticPatchAttached)
+                    return;
+
+                try
+                {
+                    if (activeHarmony != null && generateMethod != null)
+                    {
+                        activeHarmony.Unpatch(generateMethod, HarmonyPatchType.Prefix, activeHarmony.Id);
+                        activeHarmony.Unpatch(generateMethod, HarmonyPatchType.Postfix, activeHarmony.Id);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    staticApi?.Logger?.Warning($"[Tungsten] [GenTerraZeroAlloc] Failed to detach diagnostic patch: {ex.Message}");
+                }
+                finally
+                {
+                    diagnosticPatchAttached = false;
+                    Diagnostics.DiagGenTerraZeroAlloc.s_usePoolThisPass = true;
+                }
+            }
+        }
+
+        [ThreadStatic] private static long generateStartTicks;
+        [ThreadStatic] private static long generateStartAlloc;
+        [ThreadStatic] private static bool inBenchmarkRerun;
+        [ThreadStatic] private static bool runAFirst;
+        [ThreadStatic] private static bool prefixRan;
+        private static long orderSequence;
+
+        private static void Generate_Prefix()
+        {
+            if (!circuitActive || !Diagnostics.DiagGenTerraZeroAlloc.enabled || inBenchmarkRerun)
+            {
+                prefixRan = false;
                 return;
             }
-            s_prefixRan = true;
-            // Alternate order: even=A first, odd=B first (cancels cache warmth bias)
-            long seq = Interlocked.Increment(ref s_orderSequence);
-            s_runAFirst = (seq & 1) == 0;
-            Diagnostics.DiagGenTerraZeroAlloc.s_usePoolThisPass = s_runAFirst;
-            s_generateStartTicks = Stopwatch.GetTimestamp();
-            s_generateStartAlloc = GC.GetAllocatedBytesForCurrentThread();
+            prefixRan = true;
+            long sequence = Interlocked.Increment(ref orderSequence);
+            runAFirst = (sequence & 1) == 0;
+            Diagnostics.DiagGenTerraZeroAlloc.s_usePoolThisPass = runAFirst;
+            generateStartTicks = Stopwatch.GetTimestamp();
+            generateStartAlloc = GC.GetAllocatedBytesForCurrentThread();
         }
 
-        [HarmonyPostfix]
-        public static void Generate_Postfix(object __instance, object[] __args)
+        private static void Generate_Postfix(
+            object __instance,
+            IServerChunk[] chunks,
+            int chunkX,
+            int chunkZ,
+            bool requiresChunkBorderSmoothing)
         {
-            if (!s_prefixRan || s_inBenchmarkRerun) return;
+            if (!prefixRan || inBenchmarkRerun)
+                return;
 
-            long ticks1 = Stopwatch.GetTimestamp() - s_generateStartTicks;
-            long alloc1 = GC.GetAllocatedBytesForCurrentThread() - s_generateStartAlloc;
+            prefixRan = false;
 
-            // Run second path (opposite of first)
-            Diagnostics.DiagGenTerraZeroAlloc.s_usePoolThisPass = !s_runAFirst;
-            s_inBenchmarkRerun = true;
+            long ticks1 = Stopwatch.GetTimestamp() - generateStartTicks;
+            long alloc1 = GC.GetAllocatedBytesForCurrentThread() - generateStartAlloc;
+
+            Diagnostics.DiagGenTerraZeroAlloc.s_usePoolThisPass = !runAFirst;
+            inBenchmarkRerun = true;
 
             long start2 = Stopwatch.GetTimestamp();
             long allocStart2 = GC.GetAllocatedBytesForCurrentThread();
-            try { s_generateMethod?.Invoke(__instance, __args); } catch { }
+            bool secondPassSucceeded = false;
+            try
+            {
+                generateMethod?.Invoke(__instance, new object[] { chunks, chunkX, chunkZ, requiresChunkBorderSmoothing });
+                secondPassSucceeded = true;
+            }
+            catch (Exception ex)
+            {
+                staticApi?.Logger?.Warning($"[Tungsten] [GenTerraZeroAlloc] Diagnostic second pass failed: {ex.Message}");
+            }
+            finally
+            {
+                inBenchmarkRerun = false;
+                Diagnostics.DiagGenTerraZeroAlloc.s_usePoolThisPass = true;
+            }
+
+            if (!secondPassSucceeded)
+                return;
+
             long ticks2 = Stopwatch.GetTimestamp() - start2;
             long alloc2 = GC.GetAllocatedBytesForCurrentThread() - allocStart2;
 
-            s_inBenchmarkRerun = false;
-            Diagnostics.DiagGenTerraZeroAlloc.s_usePoolThisPass = true;
-
-            // Assign to A/B based on which ran first
-            long ticksA = s_runAFirst ? ticks1 : ticks2;
-            long ticksB = s_runAFirst ? ticks2 : ticks1;
-            long allocA = s_runAFirst ? alloc1 : alloc2;
-            long allocB = s_runAFirst ? alloc2 : alloc1;
+            long ticksA = runAFirst ? ticks1 : ticks2;
+            long ticksB = runAFirst ? ticks2 : ticks1;
+            long allocA = runAFirst ? alloc1 : alloc2;
+            long allocB = runAFirst ? alloc2 : alloc1;
 
             Diagnostics.DiagGenTerraZeroAlloc.RecordPairedResult(ticksA, ticksB, allocA, allocB);
         }
 
-        private static MethodInfo s_generateMethod;
-
-        // --- Pool access methods (called from transpiled IL, replacing newarr) ---
-
-        /// <summary>
-        /// Called instead of `new OctaveEntry[size]`. Returns pooled array, reallocating if size changed.
-        /// In A/B diagnostic mode (path B): allocates fresh array (vanilla behavior) for comparison.
-        /// </summary>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static Array GetPooledOctaveEntries(int size)
+        private static void Disable(string reason)
         {
-            if (!Diagnostics.DiagGenTerraZeroAlloc.s_usePoolThisPass)
+            circuitActive = false;
+            OptimizationRuntimeCircuitBreaker.Disable(CircuitKey, reason, emitLog: false);
+            if (Interlocked.CompareExchange(ref disableLogGate, 1, 0) == 0)
             {
-                return Array.CreateInstance(s_octaveEntryType, size);
+                staticApi?.Logger?.Warning("[Tungsten] [GenTerraZeroAlloc] Disabled and falling back to vanilla: " + reason);
             }
-
-            if (s_octaveEntryPool == null || s_pooledSize != size)
-            {
-                s_octaveEntryPool = Array.CreateInstance(s_octaveEntryType, size);
-                s_pooledSize = size;
-                s_pastEvalPool = Array.CreateInstance(s_pastEvalType, size);
-            }
-            return s_octaveEntryPool;
-        }
-
-        /// <summary>
-        /// Called instead of `new PastEvaluation[size]`. Returns pooled array.
-        /// In A/B diagnostic mode (path B): allocates fresh array (vanilla behavior).
-        /// </summary>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static Array GetPooledPastEvaluations(int size)
-        {
-            if (!Diagnostics.DiagGenTerraZeroAlloc.s_usePoolThisPass)
-            {
-                return Array.CreateInstance(s_pastEvalType, size);
-            }
-
-            if (s_pastEvalPool == null || s_pastEvalPool.Length != size)
-            {
-                s_pastEvalPool = Array.CreateInstance(s_pastEvalType, size);
-            }
-            return s_pastEvalPool;
-        }
-
-        /// <summary>
-        /// Called instead of first `new double[size]` in GetInterpolatedOctaves (amplitudes).
-        /// Uses a 4-slot rotation to ensure each of the 4 consecutive calls gets a DISTINCT array.
-        /// The caller (GenTerra.generate) holds all 4 references simultaneously for BiLerp.
-        /// In benchmark path B: allocates fresh (vanilla behavior) for accurate comparison.
-        /// </summary>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static double[] GetPooledAmps(int size)
-        {
-            if (!Diagnostics.DiagGenTerraZeroAlloc.s_usePoolThisPass)
-                return new double[size];
-
-            if (s_ampsCorners == null)
-            {
-                s_ampsCorners = new double[4][];
-                for (int i = 0; i < 4; i++)
-                    s_ampsCorners[i] = new double[size];
-            }
-
-            int slot = s_cornerCounter & 3;
-            if (s_ampsCorners[slot] == null || s_ampsCorners[slot].Length != size)
-                s_ampsCorners[slot] = new double[size];
-
-            return s_ampsCorners[slot];
-        }
-
-        /// <summary>
-        /// Called instead of second `new double[size]` in GetInterpolatedOctaves (thresholds).
-        /// Increments the corner counter AFTER returning, so next GetPooledAmps call uses next slot.
-        /// In benchmark path B: allocates fresh (vanilla behavior) for accurate comparison.
-        /// </summary>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static double[] GetPooledThresholds(int size)
-        {
-            if (!Diagnostics.DiagGenTerraZeroAlloc.s_usePoolThisPass)
-            {
-                s_cornerCounter++;
-                return new double[size];
-            }
-
-            if (s_threshCorners == null)
-            {
-                s_threshCorners = new double[4][];
-                for (int i = 0; i < 4; i++)
-                    s_threshCorners[i] = new double[size];
-            }
-
-            int slot = s_cornerCounter & 3;
-            if (s_threshCorners[slot] == null || s_threshCorners[slot].Length != size)
-                s_threshCorners[slot] = new double[size];
-
-            s_cornerCounter++;
-            return s_threshCorners[slot];
         }
     }
 }

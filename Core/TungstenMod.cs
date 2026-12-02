@@ -739,6 +739,7 @@ namespace Tungsten
             BroadcastLinqOptimizer.Dispose();
             BulkEntityAttributesPacketOptimizer.Dispose();
             ClassRegistryFrozenOptimizer.Dispose();
+            GenTerraZeroAllocOptimizer.Dispose();
 
             // Dispose all instance optimizers
             EntityListOptimizer?.CleanupOnFailure();

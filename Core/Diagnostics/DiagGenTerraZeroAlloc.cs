@@ -96,9 +96,15 @@ namespace Tungsten.Diagnostics
             Reset();
             s_startTick = Environment.TickCount64;
             enabled = true;
+            GenTerraZeroAllocOptimizer.AttachDiagnosticPatch();
         }
 
-        public void Disable() { enabled = false; s_usePoolThisPass = true; }
+        public void Disable()
+        {
+            enabled = false;
+            s_usePoolThisPass = true;
+            GenTerraZeroAllocOptimizer.DetachDiagnosticPatch();
+        }
 
         public void Reset()
         {
