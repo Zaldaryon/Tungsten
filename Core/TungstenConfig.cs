@@ -24,7 +24,6 @@ public class TungstenConfig
     // WorldGen optimizations (v1.4.0)
     public bool EnableGenTerraZeroAllocOptimization { get; set; } = true;
     public bool EnableGenTerraBitArrayOptimization { get; set; } = true;
-    public bool EnableGenTerraNativeNoiseOptimization { get; set; } = true;
 
     // Advanced GC Optimizations (v1.9.2) - Prioritize GC performance over RAM
     public bool EnablePhysicsManagerMethodListOptimization { get; set; } = true;

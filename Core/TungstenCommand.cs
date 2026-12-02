@@ -37,7 +37,6 @@ namespace Tungsten
                 ["benchmarkharness"] = (c, v) => c.EnableBenchmarkHarness = v,
                 ["genterrazeroallocoptimization"] = (c, v) => c.EnableGenTerraZeroAllocOptimization = v,
                 ["genterrabitarrayoptimization"] = (c, v) => c.EnableGenTerraBitArrayOptimization = v,
-                ["genterranativenoiseoptimization"] = (c, v) => c.EnableGenTerraNativeNoiseOptimization = v,
                 ["capacitytrimming"] = (c, v) => c.EnableCapacityTrimming = v
             };
 
@@ -203,12 +202,6 @@ namespace Tungsten
             var module = DiagRegistry.Get(target);
             if (module == null)
             {
-                // Special commands that aren't modules
-                if (target == "nativebench")
-                {
-                    TungstenNativeNoise.RunMicroBenchmark(mod.Api);
-                    return TextCommandResult.Success("Native noise benchmark complete. See log.");
-                }
                 return TextCommandResult.Error($"Unknown diag module: {target}. Use /tungsten diag to list.");
             }
 
@@ -250,7 +243,6 @@ namespace Tungsten
             config.EnableClassRegistryFrozenOptimization = enable;
             config.EnableGenTerraZeroAllocOptimization = enable;
             config.EnableGenTerraBitArrayOptimization = enable;
-            config.EnableGenTerraNativeNoiseOptimization = enable;
 
             mod.Api.StoreModConfig(config, "tungsten.json");
 
@@ -330,8 +322,7 @@ namespace Tungsten
             status.Append("bulkentityattributespacketoptimization: ").Append(config.EnableBulkEntityAttributesPacketOptimization ? "ON" : "OFF").AppendLine();
             status.Append("classregistryfrozenoptimization: ").Append(config.EnableClassRegistryFrozenOptimization ? "ON" : "OFF").AppendLine();
             status.Append("genterrazeroallocoptimization: ").Append(config.EnableGenTerraZeroAllocOptimization ? "ON" : "OFF").Append(" | ");
-            status.Append("genterrabitarrayoptimization: ").Append(config.EnableGenTerraBitArrayOptimization ? "ON" : "OFF").Append(" | ");
-            status.Append("genterranativenoiseoptimization: ").Append(config.EnableGenTerraNativeNoiseOptimization ? "ON" : "OFF").AppendLine();
+            status.Append("genterrabitarrayoptimization: ").Append(config.EnableGenTerraBitArrayOptimization ? "ON" : "OFF").AppendLine();
             status.AppendLine();
 
             status.Append("Memory: AdvancedMonitoring=").Append(config.EnableAdvancedMonitoring ? "ON" : "OFF").Append(", ");

@@ -1,7 +1,6 @@
 using HarmonyLib;
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Threading;
 using Vintagestory.API.Common;
 using Vintagestory.API.Config;
@@ -385,26 +384,6 @@ namespace Tungsten
                 }
             }
 
-            // Initialize native noise library (Phase C1)
-            if (config.EnableGenTerraNativeNoiseOptimization)
-            {
-                try
-                {
-                    // Use the directory where Tungsten.dll was loaded from
-                    string asmPath = typeof(TungstenMod).Assembly.Location;
-                    string basePath = Path.GetDirectoryName(asmPath) ?? "";
-                    TungstenNativeNoise.Initialize(basePath);
-                    if (!TungstenNativeNoise.IsAvailable)
-                    {
-                        Api.Logger.Warning("[Tungsten] [NativeNoise] Library not available or validation failed. Using managed fallback.");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Api.Logger.Error("[Tungsten] [NativeNoise] " + ex.Message);
-                }
-            }
-
             var tungstenCommand = new TungstenCommand(this, config);
 
             // Pre-warm all ThreadLocal instances to eliminate cold-start allocation burst
@@ -560,10 +539,6 @@ namespace Tungsten
                     .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
                     .HandleWith(args => tungstenCommand.Execute(args))
                 .EndSubCommand()
-                .BeginSubCommand("genterranativenoiseoptimization")
-                    .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
-                    .HandleWith(args => tungstenCommand.Execute(args))
-                .EndSubCommand()
                 .BeginSubCommand("capacitytrimming")
                     .WithDescription("Trim oversized reusable collections (applied immediately)")
                     .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
@@ -590,9 +565,8 @@ namespace Tungsten
             if (config.EnableClassRegistryFrozenOptimization) enabled++; else disabled.Add("ClassRegistryFrozenOptimization");
             if (config.EnableGenTerraZeroAllocOptimization) enabled++; else disabled.Add("GenTerraZeroAllocOptimization");
             if (config.EnableGenTerraBitArrayOptimization) enabled++; else disabled.Add("GenTerraBitArrayOptimization");
-            if (config.EnableGenTerraNativeNoiseOptimization) enabled++; else disabled.Add("GenTerraNativeNoiseOptimization");
 
-            string msg = $"[Tungsten] Initialized ({enabled}/18 optimizations enabled)";
+            string msg = $"[Tungsten] Initialized ({enabled}/17 optimizations enabled)";
             if (disabled.Count > 0) msg += $" - Disabled: {string.Join(", ", disabled)}";
             Api.Logger.Notification(msg);
         }
@@ -850,7 +824,6 @@ namespace Tungsten
                 restartRequired |= oldConfig.EnableIlSignatureManifestValidation != config.EnableIlSignatureManifestValidation;
                 restartRequired |= oldConfig.EnableGenTerraZeroAllocOptimization != config.EnableGenTerraZeroAllocOptimization;
                 restartRequired |= oldConfig.EnableGenTerraBitArrayOptimization != config.EnableGenTerraBitArrayOptimization;
-                restartRequired |= oldConfig.EnableGenTerraNativeNoiseOptimization != config.EnableGenTerraNativeNoiseOptimization;
                 restartRequired |= oldConfig.EnableBroadcastLinqOptimization != config.EnableBroadcastLinqOptimization;
                 restartRequired |= oldConfig.EnableBulkEntityAttributesPacketOptimization != config.EnableBulkEntityAttributesPacketOptimization;
                 restartRequired |= oldConfig.EnableClassRegistryFrozenOptimization != config.EnableClassRegistryFrozenOptimization;
