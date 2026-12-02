@@ -58,9 +58,7 @@ namespace Tungsten
                 if (!ThreadLocalHelper.TryResetDisposing())
                 {
                     ThreadLocalHelper.ForceVanillaFallback("startup lifecycle reset failed");
-                    config.EnableThreadLocalLifecycleReset = false;
-                    api.StoreModConfig(config, "tungsten.json");
-                    Api.Logger.Warning("[Tungsten] [ThreadLocalLifecycleReset] Disabled automatically after startup failure; vanilla fallback mode enabled");
+                    Api.Logger.Warning("[Tungsten] [ThreadLocalLifecycleReset] Disabled in memory after startup failure; vanilla fallback mode enabled");
                 }
             }
 
@@ -70,9 +68,7 @@ namespace Tungsten
                 if (!ReusableCollectionPool.TryResetRuntimeState())
                 {
                     ReusableCollectionPool.ForceVanillaFallback("startup runtime reset failed");
-                    config.EnableReusableCollectionPoolConcurrentOptimization = false;
-                    api.StoreModConfig(config, "tungsten.json");
-                    Api.Logger.Warning("[Tungsten] [ReusableCollectionPool] Concurrent optimization disabled automatically after startup failure; vanilla fallback mode enabled");
+                    Api.Logger.Warning("[Tungsten] [ReusableCollectionPool] Concurrent optimization disabled in memory after startup failure; vanilla fallback mode enabled");
                 }
             }
 
@@ -82,9 +78,7 @@ namespace Tungsten
                 if (!ReusableCollectionPool.TryResetConstructorCacheState())
                 {
                     ReusableCollectionPool.ForceConstructorCacheFallback("startup constructor-cache reset failed");
-                    config.EnableReusableCollectionPoolConstructorCacheOptimization = false;
-                    api.StoreModConfig(config, "tungsten.json");
-                    Api.Logger.Warning("[Tungsten] [ReusableCollectionPoolCtorCache] Constructor-cache optimization disabled automatically after startup failure; Activator fallback mode enabled");
+                    Api.Logger.Warning("[Tungsten] [ReusableCollectionPoolCtorCache] Constructor-cache optimization disabled in memory after startup failure; Activator fallback mode enabled");
                 }
             }
 
@@ -93,37 +87,23 @@ namespace Tungsten
             {
                 if (!OptimizationRuntimeCircuitBreaker.TryResetState())
                 {
-                    config.EnableUnifiedRuntimeCircuitBreaker = false;
                     OptimizationRuntimeCircuitBreaker.UpdateConfig(false);
-                    api.StoreModConfig(config, "tungsten.json");
-                    Api.Logger.Warning("[Tungsten] [RuntimeCircuitBreaker] Disabled automatically after startup failure");
+                    Api.Logger.Warning("[Tungsten] [RuntimeCircuitBreaker] Disabled in memory after startup failure");
                 }
             }
 
-            // P9 safety: validate IL signature manifest per version before patching.
-            if (config.EnableIlSignatureManifestValidation)
-            {
-                var ilResult = OptimizationIlSignatureManifestValidator.ValidateAndApply(api, config);
-                if (ilResult.ManifestUnavailableForVersion)
-                {
-                    config.EnableIlSignatureManifestValidation = false;
-                    api.StoreModConfig(config, "tungsten.json");
-                    Api.Logger.Warning("[Tungsten] [ILSignatureManifest] Disabled automatically: no built-in manifest for current game version");
-                }
-                else if (ilResult.DisabledOptimizations > 0)
-                {
-                    api.StoreModConfig(config, "tungsten.json");
-                }
-            }
+            // P9 safety: validate canonical IL signatures before patching (in-memory disables only; never mutates tungsten.json).
+            OptimizationIlSignatureManifestValidator.ResetState();
+            var ilResult = config.EnableIlSignatureManifestValidation
+                ? OptimizationIlSignatureManifestValidator.ValidateAndApply(api, config)
+                : new OptimizationIlSignatureManifestValidator.ValidationResult();
 
             benchmarkHarness = new TungstenBenchmarkHarness(api, () => config, OnBenchmarkHarnessFailure);
             if (config.EnableBenchmarkHarness)
             {
                 if (!benchmarkHarness.TryStart())
                 {
-                    config.EnableBenchmarkHarness = false;
-                    api.StoreModConfig(config, "tungsten.json");
-                    Api.Logger.Warning("[Tungsten] [BenchmarkHarness] Disabled automatically after startup failure");
+                    Api.Logger.Warning("[Tungsten] [BenchmarkHarness] Failed to start at boot; leaving inactive for this session");
                 }
             }
 
@@ -160,7 +140,9 @@ namespace Tungsten
                 }
             }
 
-            if (config.EnableEntityListReuse)
+            bool ShouldEnable(bool configFlag, string configProperty) => configFlag && !ilResult.IsDisabled(configProperty);
+
+            if (ShouldEnable(config.EnableEntityListReuse, nameof(TungstenConfig.EnableEntityListReuse)))
             {
                 try
                 {
@@ -174,7 +156,7 @@ namespace Tungsten
                 }
             }
 
-            if (config.EnableBlockListReuse)
+            if (ShouldEnable(config.EnableBlockListReuse, nameof(TungstenConfig.EnableBlockListReuse)))
             {
                 try
                 {
@@ -188,7 +170,7 @@ namespace Tungsten
                 }
             }
 
-            if (config.EnableEventManagerListReuse)
+            if (ShouldEnable(config.EnableEventManagerListReuse, nameof(TungstenConfig.EnableEventManagerListReuse)))
             {
                 try
                 {
@@ -200,7 +182,7 @@ namespace Tungsten
                 }
             }
 
-            if (config.EnableChunkLoadingOptimization)
+            if (ShouldEnable(config.EnableChunkLoadingOptimization, nameof(TungstenConfig.EnableChunkLoadingOptimization)))
             {
                 ChunkLoadingOptimizer chunkLoadingOptimizer = null;
                 try
@@ -214,7 +196,7 @@ namespace Tungsten
                 }
             }
 
-            if (config.EnableEntitySimulationOptimization)
+            if (ShouldEnable(config.EnableEntitySimulationOptimization, nameof(TungstenConfig.EnableEntitySimulationOptimization)))
             {
                 if (EntityListReuseOptimizer.TickEntitiesPatched)
                 {
@@ -235,7 +217,7 @@ namespace Tungsten
                 }
             }
 
-            if (config.EnableSendPlayerEntityDeathsOptimization)
+            if (ShouldEnable(config.EnableSendPlayerEntityDeathsOptimization, nameof(TungstenConfig.EnableSendPlayerEntityDeathsOptimization)))
             {
                 SendPlayerEntityDeathsOptimizer sendPlayerEntityDeathsOptimizer = null;
                 try
@@ -249,7 +231,7 @@ namespace Tungsten
                 }
             }
             // Advanced GC Optimizations (v1.11.0)
-            if (config.EnablePhysicsManagerMethodListOptimization)
+            if (ShouldEnable(config.EnablePhysicsManagerMethodListOptimization, nameof(TungstenConfig.EnablePhysicsManagerMethodListOptimization)))
             {
                 try
                 {
@@ -260,7 +242,7 @@ namespace Tungsten
                 }
             }
 
-            if (config.EnableServerMainLinqOptimization)
+            if (ShouldEnable(config.EnableServerMainLinqOptimization, nameof(TungstenConfig.EnableServerMainLinqOptimization)))
             {
                 try
                 {
@@ -271,7 +253,7 @@ namespace Tungsten
                 }
             }
 
-            if (config.EnablePlaceholderOptimization)
+            if (ShouldEnable(config.EnablePlaceholderOptimization, nameof(TungstenConfig.EnablePlaceholderOptimization)))
             {
                 try
                 {
@@ -283,7 +265,7 @@ namespace Tungsten
                 }
             }
 
-            if (config.EnableEntityDespawnPacketOptimization)
+            if (ShouldEnable(config.EnableEntityDespawnPacketOptimization, nameof(TungstenConfig.EnableEntityDespawnPacketOptimization)))
             {
                 try
                 {
@@ -295,7 +277,7 @@ namespace Tungsten
                 }
             }
 
-            if (config.EnableRecipeBaseLinqOptimization)
+            if (ShouldEnable(config.EnableRecipeBaseLinqOptimization, nameof(TungstenConfig.EnableRecipeBaseLinqOptimization)))
             {
                 try
                 {
@@ -308,7 +290,7 @@ namespace Tungsten
             }
 
             // v1.4.0: New optimizations
-            if (config.EnableBroadcastLinqOptimization)
+            if (ShouldEnable(config.EnableBroadcastLinqOptimization, nameof(TungstenConfig.EnableBroadcastLinqOptimization)))
             {
                 try
                 {
@@ -320,7 +302,7 @@ namespace Tungsten
                 }
             }
 
-            if (config.EnableBulkEntityAttributesPacketOptimization)
+            if (ShouldEnable(config.EnableBulkEntityAttributesPacketOptimization, nameof(TungstenConfig.EnableBulkEntityAttributesPacketOptimization)))
             {
                 try
                 {
@@ -332,7 +314,7 @@ namespace Tungsten
                 }
             }
 
-            if (config.EnableClassRegistryFrozenOptimization)
+            if (ShouldEnable(config.EnableClassRegistryFrozenOptimization, nameof(TungstenConfig.EnableClassRegistryFrozenOptimization)))
             {
                 try
                 {
@@ -344,7 +326,7 @@ namespace Tungsten
                 }
             }
 
-            if (config.EnableGenTerraZeroAllocOptimization)
+            if (ShouldEnable(config.EnableGenTerraZeroAllocOptimization, nameof(TungstenConfig.EnableGenTerraZeroAllocOptimization)))
             {
                 try
                 {
@@ -357,7 +339,7 @@ namespace Tungsten
                 }
             }
 
-            if (config.EnableGenTerraBitArrayOptimization)
+            if (ShouldEnable(config.EnableGenTerraBitArrayOptimization, nameof(TungstenConfig.EnableGenTerraBitArrayOptimization)))
             {
                 try
                 {
@@ -527,24 +509,34 @@ namespace Tungsten
                 .EndSubCommand()
                 .HandleWith(args => tungstenCommand.Execute(args));
             int enabled = 0;
-            var disabled = new System.Collections.Generic.List<string>();
-            
-            if (config.EnableEntityListReuse) enabled++; else disabled.Add("EntityListReuse");
-            if (config.EnableBlockListReuse) enabled++; else disabled.Add("BlockListReuse");
-            if (config.EnableEventManagerListReuse) enabled++; else disabled.Add("EventManagerListReuse");
-            if (config.EnableChunkLoadingOptimization) enabled++; else disabled.Add("ChunkLoadingOptimization");
-            if (config.EnableEntitySimulationOptimization) enabled++; else disabled.Add("EntitySimulationOptimization");
-            if (config.EnableSendPlayerEntityDeathsOptimization) enabled++; else disabled.Add("SendPlayerEntityDeathsOptimization");
-            if (config.EnablePhysicsManagerMethodListOptimization) enabled++; else disabled.Add("PhysicsManagerMethodListOptimization");
-            if (config.EnableServerMainLinqOptimization) enabled++; else disabled.Add("ServerMainLinqOptimization");
-            if (config.EnablePlaceholderOptimization) enabled++; else disabled.Add("PlaceholderOptimization");
-            if (config.EnableEntityDespawnPacketOptimization) enabled++; else disabled.Add("EntityDespawnPacketOptimization");
-            if (config.EnableRecipeBaseLinqOptimization) enabled++; else disabled.Add("RecipeBaseLinqOptimization");
-            if (config.EnableBroadcastLinqOptimization) enabled++; else disabled.Add("BroadcastLinqOptimization");
-            if (config.EnableBulkEntityAttributesPacketOptimization) enabled++; else disabled.Add("BulkEntityAttributesPacketOptimization");
-            if (config.EnableClassRegistryFrozenOptimization) enabled++; else disabled.Add("ClassRegistryFrozenOptimization");
-            if (config.EnableGenTerraZeroAllocOptimization) enabled++; else disabled.Add("GenTerraZeroAllocOptimization");
-            if (config.EnableGenTerraBitArrayOptimization) enabled++; else disabled.Add("GenTerraBitArrayOptimization");
+            var disabled = new List<string>();
+
+            void CountOptimization(bool configFlag, string configProperty, string label)
+            {
+                if (!configFlag)
+                    disabled.Add(label);
+                else if (ilResult.IsDisabled(configProperty))
+                    disabled.Add(label + " (IL mismatch)");
+                else
+                    enabled++;
+            }
+
+            CountOptimization(config.EnableEntityListReuse, nameof(TungstenConfig.EnableEntityListReuse), "EntityListReuse");
+            CountOptimization(config.EnableBlockListReuse, nameof(TungstenConfig.EnableBlockListReuse), "BlockListReuse");
+            CountOptimization(config.EnableEventManagerListReuse, nameof(TungstenConfig.EnableEventManagerListReuse), "EventManagerListReuse");
+            CountOptimization(config.EnableChunkLoadingOptimization, nameof(TungstenConfig.EnableChunkLoadingOptimization), "ChunkLoadingOptimization");
+            CountOptimization(config.EnableEntitySimulationOptimization, nameof(TungstenConfig.EnableEntitySimulationOptimization), "EntitySimulationOptimization");
+            CountOptimization(config.EnableSendPlayerEntityDeathsOptimization, nameof(TungstenConfig.EnableSendPlayerEntityDeathsOptimization), "SendPlayerEntityDeathsOptimization");
+            CountOptimization(config.EnablePhysicsManagerMethodListOptimization, nameof(TungstenConfig.EnablePhysicsManagerMethodListOptimization), "PhysicsManagerMethodListOptimization");
+            CountOptimization(config.EnableServerMainLinqOptimization, nameof(TungstenConfig.EnableServerMainLinqOptimization), "ServerMainLinqOptimization");
+            CountOptimization(config.EnablePlaceholderOptimization, nameof(TungstenConfig.EnablePlaceholderOptimization), "PlaceholderOptimization");
+            CountOptimization(config.EnableEntityDespawnPacketOptimization, nameof(TungstenConfig.EnableEntityDespawnPacketOptimization), "EntityDespawnPacketOptimization");
+            CountOptimization(config.EnableRecipeBaseLinqOptimization, nameof(TungstenConfig.EnableRecipeBaseLinqOptimization), "RecipeBaseLinqOptimization");
+            CountOptimization(config.EnableBroadcastLinqOptimization, nameof(TungstenConfig.EnableBroadcastLinqOptimization), "BroadcastLinqOptimization");
+            CountOptimization(config.EnableBulkEntityAttributesPacketOptimization, nameof(TungstenConfig.EnableBulkEntityAttributesPacketOptimization), "BulkEntityAttributesPacketOptimization");
+            CountOptimization(config.EnableClassRegistryFrozenOptimization, nameof(TungstenConfig.EnableClassRegistryFrozenOptimization), "ClassRegistryFrozenOptimization");
+            CountOptimization(config.EnableGenTerraZeroAllocOptimization, nameof(TungstenConfig.EnableGenTerraZeroAllocOptimization), "GenTerraZeroAllocOptimization");
+            CountOptimization(config.EnableGenTerraBitArrayOptimization, nameof(TungstenConfig.EnableGenTerraBitArrayOptimization), "GenTerraBitArrayOptimization");
 
             string msg = $"[Tungsten] Initialized ({enabled}/16 optimizations enabled)";
             if (disabled.Count > 0) msg += $" - Disabled: {string.Join(", ", disabled)}";
@@ -554,6 +546,8 @@ namespace Tungsten
         public override void Dispose()
         {
             Diagnostics.DiagRegistry.Dispose();
+            OptimizationIlSignatureManifestValidator.ResetState();
+            EntityListReuseOptimizer.ResetState();
             monitor?.Dispose();
             leakWatchdog?.Dispose();
             benchmarkHarness?.Dispose();
@@ -615,10 +609,11 @@ namespace Tungsten
 
         public TextCommandResult ToggleBenchmarkHarness(bool enable)
         {
-            config.EnableBenchmarkHarness = enable;
-
             if (enable)
             {
+                bool previous = config.EnableBenchmarkHarness;
+                config.EnableBenchmarkHarness = true;
+
                 if (benchmarkHarness == null)
                 {
                     benchmarkHarness = new TungstenBenchmarkHarness(Api, () => config, OnBenchmarkHarnessFailure);
@@ -626,15 +621,15 @@ namespace Tungsten
 
                 if (!benchmarkHarness.TryStart())
                 {
-                    config.EnableBenchmarkHarness = false;
-                    Api.StoreModConfig(config, "tungsten.json");
-                    return TextCommandResult.Error("BenchmarkHarness failed to start and was disabled (vanilla behavior preserved).");
+                    config.EnableBenchmarkHarness = previous;
+                    return TextCommandResult.Error("BenchmarkHarness failed to start and remains inactive (vanilla behavior preserved).");
                 }
 
                 Api.StoreModConfig(config, "tungsten.json");
                 return TextCommandResult.Success("BenchmarkHarness enabled (applied immediately).");
             }
 
+            config.EnableBenchmarkHarness = false;
             benchmarkHarness?.Stop("disabled by command");
             Api.StoreModConfig(config, "tungsten.json");
             return TextCommandResult.Success("BenchmarkHarness disabled (applied immediately).");
@@ -711,6 +706,7 @@ namespace Tungsten
                 if (config.EnableUnifiedRuntimeCircuitBreaker)
                 {
                     OptimizationRuntimeCircuitBreaker.TryResetState();
+                    OptimizationIlSignatureManifestValidator.ReapplyCircuitBreakerDisables();
                 }
 
                 // Log changes
@@ -763,8 +759,7 @@ namespace Tungsten
                         benchmarkHarness ??= new TungstenBenchmarkHarness(Api, () => config, OnBenchmarkHarnessFailure);
                         if (!benchmarkHarness.TryStart())
                         {
-                            config.EnableBenchmarkHarness = false;
-                            Api.Logger.Warning("  BenchmarkHarness: FAILED TO START (auto-disabled, vanilla behavior preserved)");
+                            Api.Logger.Warning("  BenchmarkHarness: FAILED TO START (inactive for this session; tungsten.json not modified)");
                         }
                         else
                         {
@@ -818,23 +813,7 @@ namespace Tungsten
 
         private void OnBenchmarkHarnessFailure(string reason)
         {
-            try
-            {
-                lock (configLock)
-                {
-                    if (config != null && config.EnableBenchmarkHarness)
-                    {
-                        config.EnableBenchmarkHarness = false;
-                        Api?.StoreModConfig(config, "tungsten.json");
-                    }
-                }
-            }
-            catch
-            {
-                // Suppress to avoid cascading failures during safety fallback.
-            }
-
-            Api?.Logger?.Warning("[Tungsten] [BenchmarkHarness] Auto-disabled due to runtime error: " + reason);
+            Api?.Logger?.Warning("[Tungsten] [BenchmarkHarness] Stopped in memory due to runtime error: " + reason);
         }
     }
 }

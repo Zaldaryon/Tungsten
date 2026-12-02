@@ -1,204 +1,252 @@
 using HarmonyLib;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using Vintagestory.API.Config;
 using Vintagestory.API.Server;
 
 namespace Tungsten
 {
     /// <summary>
-    /// P9: validates critical patch target method IL signatures per game version.
-    /// On mismatch, affected optimizations are disabled pre-patch to preserve vanilla behavior.
+    /// P9: validates patch target methods and constructors using token-independent canonical IL
+    /// fingerprints before Harmony patches are applied.
+    /// Auto-disables are kept strictly in memory (never persisted to tungsten.json) so future
+    /// Tungsten or game updates re-enable optimizations cleanly without manual config edits.
     /// </summary>
-    public static class OptimizationIlSignatureManifestValidator
+    public static partial class OptimizationIlSignatureManifestValidator
     {
-        private static readonly SignatureRule[] Rules =
+        [GeneratedRegex(@"<>c__DisplayClass\d+_(\d+)")]
+        private static partial Regex CompilerDisplayClassRegex();
+
+        [GeneratedRegex(@"<>9__\d+_(\d+)")]
+        private static partial Regex CompilerCacheFieldRegex();
+
+        [GeneratedRegex(@"(b__|g__[^|]+\|)\d+_(\d+)")]
+        private static partial Regex CompilerLambdaRegex();
+
+        [GeneratedRegex(@"d__\d+")]
+        private static partial Regex CompilerStateMachineRegex();
+
+        private static readonly SignatureRule[] rules =
         {
             new SignatureRule(
-                "PlaceholderOptimization.FillPlaceHolder",
-                "EnablePlaceholderOptimization",
-                "PlaceholderOptimization",
-                "Vintagestory.API.Common.RegistryObject",
-                "FillPlaceHolder",
-                new[] { "System.String", "OrderedDictionary" },
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["1.22.0"] = "0f575bbe8ede0f4c566fd08fc25a611c99a1468d002b81799b5f2dc5b27e0e51",
-                    ["1.22.1"] = "0f575bbe8ede0f4c566fd08fc25a611c99a1468d002b81799b5f2dc5b27e0e51",
-                    ["1.22.2"] = "0f575bbe8ede0f4c566fd08fc25a611c99a1468d002b81799b5f2dc5b27e0e51",
-                }
+                "EntityListReuseOptimization.TickEntities",
+                nameof(TungstenConfig.EnableEntityListReuse),
+                "EntityListReuseOptimization",
+                "Vintagestory.Server.ServerSystemEntitySimulation",
+                "TickEntities",
+                new[] { "System.Single" },
+                new[] { "0f20ee1733c1621c93d39108a6373010d362b5e69afd5ba6aa0a2a174eeeb2f6" }
             ),
             new SignatureRule(
-                "PhysicsManagerMethodListOptimization.SendPositionsAndAnimations",
-                "EnablePhysicsManagerMethodListOptimization",
-                "PhysicsManagerMethodListOptimization",
-                "Vintagestory.Server.PhysicsManager",
-                "SendPositionsAndAnimations",
-                new[] { "System.Collections.Generic.Dictionary`2", "System.Collections.Generic.Dictionary`2", "System.Int32", "System.Boolean" },
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["1.22.0"] = "42af6abea0aee2256492c6eaf2d7d7d96840b50c9d815ce4a7247d2aeea94e43",
-                    ["1.22.1"] = "8480d81efb78fe5d72426591ce38240867e9a567e693e5e0d221177bdee98f37",
-                    ["1.22.2"] = "8480d81efb78fe5d72426591ce38240867e9a567e693e5e0d221177bdee98f37",
-                }
-            ),
-            new SignatureRule(
-                "PhysicsManagerMethodListOptimization.SendTrackedEntitiesStateChanges",
-                "EnablePhysicsManagerMethodListOptimization",
-                "PhysicsManagerMethodListOptimization",
-                "Vintagestory.Server.PhysicsManager",
-                "SendTrackedEntitiesStateChanges",
+                "EntityListReuseOptimization.SendEntityDespawns",
+                nameof(TungstenConfig.EnableEntityListReuse),
+                "EntityListReuseOptimization",
+                "Vintagestory.Server.ServerSystemEntitySimulation",
+                "SendEntityDespawns",
                 Array.Empty<string>(),
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["1.22.0"] = "2138c1ae039e8f2edcad0eeb29e93b7037822c6ecebe3d7ab834bb878fe07c50",
-                    ["1.22.1"] = "c99cf93b04cfc42fab42cb531d2866bf3ecaff210a9c181823bde850ce0a1402",
-                    ["1.22.2"] = "c99cf93b04cfc42fab42cb531d2866bf3ecaff210a9c181823bde850ce0a1402",
-                }
+                new[] { "b93935cfac4e4a5929c2f9de158a53380f70ee14df8f60f0c7c0f9e045469365" }
             ),
             new SignatureRule(
-                "ServerMainLinqOptimization.get_AllOnlinePlayers",
-                "EnableServerMainLinqOptimization",
-                "ServerMainLinqOptimization",
-                "Vintagestory.Server.ServerMain",
-                "get_AllOnlinePlayers",
+                "BlockListReuseOptimization.HandleDirtyAndUpdatedBlocks",
+                nameof(TungstenConfig.EnableBlockListReuse),
+                "BlockListReuseOptimization",
+                "Vintagestory.Server.ServerSystemBlockSimulation",
+                "HandleDirtyAndUpdatedBlocks",
                 Array.Empty<string>(),
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["1.22.0"] = "de19a81e378d25b015bfde2b7baada28fa7cfb3900162a83cb97907528c5adbf",
-                    ["1.22.1"] = "04761f2984e3f2388d04cd921ddad4d9ddd95694363e25c5585dad33c3e57d45",
-                    ["1.22.2"] = "04761f2984e3f2388d04cd921ddad4d9ddd95694363e25c5585dad33c3e57d45",
-                }
+                new[] { "b8b617775d8a5e1fd02c07721ef2cc01a716e856be21ebaf6f111f7f7be082fb" }
             ),
             new SignatureRule(
-                "ServerMainLinqOptimization.get_AllPlayers",
-                "EnableServerMainLinqOptimization",
-                "ServerMainLinqOptimization",
-                "Vintagestory.Server.ServerMain",
-                "get_AllPlayers",
+                "EventManagerListOptimization.TriggerGameTick",
+                nameof(TungstenConfig.EnableEventManagerListReuse),
+                "EventManagerListOptimization",
+                "Vintagestory.Common.EventManager",
+                "TriggerGameTick",
+                new[] { "System.Int64", "IWorldAccessor" },
+                new[] { "054334fd2bd04a05624c1861567b9751586f174eebecdf47e5cd68dd9ca58e1f" }
+            ),
+            new SignatureRule(
+                "EventManagerListOptimization.TriggerGameTickDebug",
+                nameof(TungstenConfig.EnableEventManagerListReuse),
+                "EventManagerListOptimization",
+                "Vintagestory.Common.EventManager",
+                "TriggerGameTickDebug",
+                new[] { "System.Int64", "IWorldAccessor" },
+                new[] { "e3df47128e6c00b41737f3064397e6c974a8f72e03a62a1c17a2e726d2509e56" }
+            ),
+            new SignatureRule(
+                "ChunkLoadingOptimization.moveRequestsToGeneratingQueue",
+                nameof(TungstenConfig.EnableChunkLoadingOptimization),
+                "ChunkLoadingOptimization",
+                "Vintagestory.Server.ServerSystemSupplyChunks",
+                "moveRequestsToGeneratingQueue",
                 Array.Empty<string>(),
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["1.22.0"] = "c54657eca1f30c2d3e93bb6821927d23da810de1d3b8f0df297c75cd2010e9da",
-                    ["1.22.1"] = "c54657eca1f30c2d3e93bb6821927d23da810de1d3b8f0df297c75cd2010e9da",
-                    ["1.22.2"] = "c54657eca1f30c2d3e93bb6821927d23da810de1d3b8f0df297c75cd2010e9da",
-                }
+                new[] { "aab38fd49d8f2176fd889463a60a74c7cc757072bce4ecd7f7192f636194c4cb" }
+            ),
+            new SignatureRule(
+                "ChunkLoadingOptimization.deleteChunkColumns",
+                nameof(TungstenConfig.EnableChunkLoadingOptimization),
+                "ChunkLoadingOptimization",
+                "Vintagestory.Server.ServerSystemSupplyChunks",
+                "deleteChunkColumns",
+                Array.Empty<string>(),
+                new[] { "314c616e1af862838c0728c4e4c59e90e301fbc3467b69f50ceb863e4aebc6cc" }
+            ),
+            new SignatureRule(
+                "EntitySimulationOptimization.TickEntities",
+                nameof(TungstenConfig.EnableEntitySimulationOptimization),
+                "EntitySimulationOptimization",
+                "Vintagestory.Server.ServerSystemEntitySimulation",
+                "TickEntities",
+                new[] { "System.Single" },
+                new[] { "0f20ee1733c1621c93d39108a6373010d362b5e69afd5ba6aa0a2a174eeeb2f6" }
             ),
             new SignatureRule(
                 "SendPlayerEntityDeathsOptimization.SendPlayerEntityDeaths",
-                "EnableSendPlayerEntityDeathsOptimization",
+                nameof(TungstenConfig.EnableSendPlayerEntityDeathsOptimization),
                 "SendPlayerEntityDeathsOptimization",
                 "Vintagestory.Server.ServerSystemEntitySimulation",
                 "SendPlayerEntityDeaths",
                 Array.Empty<string>(),
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["1.22.0"] = "08ce00027d7e57ee441928dec4308439a1771056f4f717db22868dced47de73e",
-                    ["1.22.1"] = "c5a35d8573b55f468d8c257525bd2f7878da8cc9df4e4f813e14ce5042cc90e1",
-                    ["1.22.2"] = "1a93b11d4c408a1bd10b263ac21bc1c2024e028cd23012d92d88863f9d55cf0c",
-                }
+                new[] { "62e1b588235e893dbe2ec8c0ab9ea3f078e030165846fac84fe2422731c17a89" }
+            ),
+            new SignatureRule(
+                "PhysicsManagerMethodListOptimization.SendPositionsAndAnimations",
+                nameof(TungstenConfig.EnablePhysicsManagerMethodListOptimization),
+                "PhysicsManagerMethodListOptimization",
+                "Vintagestory.Server.PhysicsManager",
+                "SendPositionsAndAnimations",
+                new[] { "System.Collections.Generic.Dictionary`2", "System.Collections.Generic.Dictionary`2", "System.Int32", "System.Boolean" },
+                new[] { "9df8accb4ef468b497fd08ecfd41c3862194764395e91adc287529f914b98227" }
+            ),
+            new SignatureRule(
+                "PhysicsManagerMethodListOptimization.SendTrackedEntitiesStateChanges",
+                nameof(TungstenConfig.EnablePhysicsManagerMethodListOptimization),
+                "PhysicsManagerMethodListOptimization",
+                "Vintagestory.Server.PhysicsManager",
+                "SendTrackedEntitiesStateChanges",
+                Array.Empty<string>(),
+                new[] { "ae2f7dc4a515b591f6494a357d68a6f99e93e053adf5c0b8ba2619944e5f2e19" }
+            ),
+            new SignatureRule(
+                "ServerMainLinqOptimization.get_AllOnlinePlayers",
+                nameof(TungstenConfig.EnableServerMainLinqOptimization),
+                "ServerMainLinqOptimization",
+                "Vintagestory.Server.ServerMain",
+                "get_AllOnlinePlayers",
+                Array.Empty<string>(),
+                new[] { "6d30f4e7eb1a4744f538952c17b0c3c441af133104d9751adf2a269807e62b7e" }
+            ),
+            new SignatureRule(
+                "ServerMainLinqOptimization.get_AllPlayers",
+                nameof(TungstenConfig.EnableServerMainLinqOptimization),
+                "ServerMainLinqOptimization",
+                "Vintagestory.Server.ServerMain",
+                "get_AllPlayers",
+                Array.Empty<string>(),
+                new[] { "aa73872572429fc6bcc4704f334bedcfe8ed887b04031423756725da7a09e8bd" }
+            ),
+            new SignatureRule(
+                "PlaceholderOptimization.FillPlaceHolder",
+                nameof(TungstenConfig.EnablePlaceholderOptimization),
+                "PlaceholderOptimization",
+                "Vintagestory.API.Common.RegistryObject",
+                "FillPlaceHolder",
+                new[] { "System.String", "OrderedDictionary" },
+                new[] { "9702a426f7623413f95a39c76078667b3982d34065ee22154673b39e0512a7f8" }
             ),
             new SignatureRule(
                 "EntityDespawnPacketOptimization.GetEntityDespawnPacket",
-                "EnableEntityDespawnPacketOptimization",
+                nameof(TungstenConfig.EnableEntityDespawnPacketOptimization),
                 "EntityDespawnPacketOptimization",
                 "Vintagestory.Server.ServerPackets",
                 "GetEntityDespawnPacket",
-                new[] { "List`1" },
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["1.22.0"] = "3bebe44bc125da1cb7c93ed9bce983069ae9b0334e01aae5c69f455f6377c30c",
-                    ["1.22.1"] = "096c244584a9585537a15b516b38f46f61cd8cfc74f9ca661546a3ce31b88e4a",
-                    ["1.22.2"] = "096c244584a9585537a15b516b38f46f61cd8cfc74f9ca661546a3ce31b88e4a",
-                }
+                new[] { "EntityDespawn" },
+                new[] { "03c1a7d38c0857522ed7b24ce49a9349a0141eb0cb5cd21d4f49538d4dbe37b4" }
             ),
             new SignatureRule(
                 "RecipeBaseLinqOptimization.MergeStacks",
-                "EnableRecipeBaseLinqOptimization",
+                nameof(TungstenConfig.EnableRecipeBaseLinqOptimization),
                 "RecipeBaseLinqOptimization",
                 "Vintagestory.API.Common.RecipeBase",
                 "MergeStacks",
-                new[] { "ItemSlot[]", "List`1" },
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["1.22.0"] = "7b14ada503401c3eaf5b2e203939b144d3a4b9e148b7bdf25da21f5080edc7c6",
-                    ["1.22.1"] = "7b14ada503401c3eaf5b2e203939b144d3a4b9e148b7bdf25da21f5080edc7c6",
-                    ["1.22.2"] = "d9b9a24aa61b4c1e48dc68fd6da99bdb6c7ed2cf9005c6ee9dd2ff8025a2bad4",
-                }
+                new[] { "ItemSlot[]", "ItemStack" },
+                new[] { "2bb28f3c1b4b9b44cdb5e45c62b0c9cfc7e2718fd253af0f13060955103c3b17" }
             ),
             new SignatureRule(
                 "RecipeBaseLinqOptimization.MatchWildcardIngredients",
-                "EnableRecipeBaseLinqOptimization",
+                nameof(TungstenConfig.EnableRecipeBaseLinqOptimization),
                 "RecipeBaseLinqOptimization",
                 "Vintagestory.API.Common.RecipeBase",
                 "MatchWildcardIngredients",
-                new[] { "List`1", "IRecipeIngredient[]" },
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["1.22.0"] = "6039589d0b1f8d9b35c9b7489ced4c752bf06b89fb5ddecc332bb93b4f833a2d",
-                    ["1.22.1"] = "6039589d0b1f8d9b35c9b7489ced4c752bf06b89fb5ddecc332bb93b4f833a2d",
-                    ["1.22.2"] = "5cb31db0ccdd96a40af8526970617313cdf2dd13ea96b77d18c2ad2e0a460cfd",
-                }
+                new[] { "ItemStack", "IRecipeIngredient[]" },
+                new[] { "36b451d0e2d7f5b7b337abc65aeb2dd8d67617b3027c3dbefd174a860ce506f3" }
             ),
             new SignatureRule(
                 "BroadcastLinqOptimization.BroadcastArbitraryPacket_Bytes",
-                "EnableBroadcastLinqOptimization",
+                nameof(TungstenConfig.EnableBroadcastLinqOptimization),
                 "BroadcastLinqOptimization",
                 "Vintagestory.Server.ServerMain",
                 "BroadcastArbitraryPacket",
                 new[] { "System.Byte[]", "IServerPlayer[]" },
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["1.22.0"] = "62bf8f516349401f62c08edb7f05d6f80ed2f883e864f5e0e6bfdf9e2a54fe75",
-                    ["1.22.1"] = "da0a46725b35e331ba3ff57aa95888cc43c0a68c65dc94778a601350f1bf53c8",
-                    ["1.22.2"] = "da0a46725b35e331ba3ff57aa95888cc43c0a68c65dc94778a601350f1bf53c8",
-                }
-            ),
-            new SignatureRule(
-                "BroadcastLinqOptimization.BroadcastArbitraryPacket_Packet",
-                "EnableBroadcastLinqOptimization",
-                "BroadcastLinqOptimization",
-                "Vintagestory.Server.ServerMain",
-                "BroadcastArbitraryPacket",
-                new[] { "Packet_Server", "IServerPlayer[]" },
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["1.22.0"] = "2f8a7e80c03924e23b50d43e07b302d321311649acbd21072acb9873d64ae7fc",
-                    ["1.22.1"] = "7240eda18e88e7170bf0afecc35fa00c2d60091d391b89d256469b22b010951b",
-                    ["1.22.2"] = "7240eda18e88e7170bf0afecc35fa00c2d60091d391b89d256469b22b010951b",
-                }
+                new[] { "1235b9e3e38c80d205a738f727e27058a6379038e5c613a6d3b587fe825cc728" }
             ),
             new SignatureRule(
                 "BroadcastLinqOptimization.BroadcastArbitraryUdpPacket",
-                "EnableBroadcastLinqOptimization",
+                nameof(TungstenConfig.EnableBroadcastLinqOptimization),
                 "BroadcastLinqOptimization",
                 "Vintagestory.Server.ServerMain",
                 "BroadcastArbitraryUdpPacket",
                 new[] { "Packet_UdpPacket", "IServerPlayer[]" },
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["1.22.0"] = "49670938fec1d038459d989fe8002a1e97a36b31557a4781b556052c85252f3e",
-                    ["1.22.1"] = "bc4fb30217220ac9d1ac997ed3e39544d7e0d570dd2ca04664eb8f48fa43ba5a",
-                    ["1.22.2"] = "bc4fb30217220ac9d1ac997ed3e39544d7e0d570dd2ca04664eb8f48fa43ba5a",
-                }
+                new[] { "65fa9ed086a2ebb44917a40f6af353ad6eb43ee7d956da083931bb51c8758ada" }
             ),
             new SignatureRule(
                 "BulkEntityAttributesPacketOptimization.GetBulkEntityAttributesPacket",
-                "EnableBulkEntityAttributesPacketOptimization",
+                nameof(TungstenConfig.EnableBulkEntityAttributesPacketOptimization),
                 "BulkEntityAttributesPacketOptimization",
                 "Vintagestory.Server.ServerPackets",
                 "GetBulkEntityAttributesPacket",
-                new[] { "List`1", "List`1" },
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["1.22.0"] = "3f740e57fa3470dd68a1ed9342652a8ce209c58ad1e3145ca57d3fc772141705",
-                    ["1.22.1"] = "dc1654ab869aa51fed18576d3e9a55c50eb6310ad09e066a4d26fed31d5441a6",
-                    ["1.22.2"] = "dc1654ab869aa51fed18576d3e9a55c50eb6310ad09e066a4d26fed31d5441a6",
-                }
+                new[] { "Packet_EntityAttributes", "Packet_EntityAttributeUpdate" },
+                new[] { "c36a54d88f3c51168470b92fcf613408b9b1d5243fb870e42a2c5b8ffcd68e29" }
+            ),
+            new SignatureRule(
+                "GenTerraZeroAllocOptimization.ColumnNoise_ctor",
+                nameof(TungstenConfig.EnableGenTerraZeroAllocOptimization),
+                "GenTerraZeroAllocOptimization",
+                "Vintagestory.API.MathTools.NewNormalizedSimplexFractalNoise+ColumnNoise",
+                ".ctor",
+                new[] { "NewNormalizedSimplexFractalNoise", "System.Double", "System.Double[]", "System.Double[]", "System.Double", "System.Double" },
+                new[] { "a818ee19d5cb8d6fb8c7ae6e20dfd9fba969a4e9544915b8c60ca0043a400d10" }
+            ),
+            new SignatureRule(
+                "GenTerraZeroAllocOptimization.initWorldGen",
+                nameof(TungstenConfig.EnableGenTerraZeroAllocOptimization),
+                "GenTerraZeroAllocOptimization",
+                "Vintagestory.ServerMods.GenTerra",
+                "initWorldGen",
+                Array.Empty<string>(),
+                new[] { "c165bdbf95d3e3c45928d5eedabd5aebae235fbb06bf0170d75f1ec811a7949d" }
+            ),
+            new SignatureRule(
+                "GenTerraBitArrayOptimization.generate",
+                nameof(TungstenConfig.EnableGenTerraBitArrayOptimization),
+                "GenTerraBitArrayOptimization",
+                ResolveGenTerraGenerate,
+                new[] { "dabe114c64330461705506a4693eebae74f0979e8f2bd805389e393a77f266cf" }
+            ),
+            new SignatureRule(
+                "GenTerraBitArrayOptimization.generate_lambda",
+                nameof(TungstenConfig.EnableGenTerraBitArrayOptimization),
+                "GenTerraBitArrayOptimization",
+                ResolveGenTerraBitArrayLambda,
+                new[] { "ce8bddb4e59439833da4b30bab795501f642062de123725c5b215be6a6ab0fec" }
             )
         };
 
@@ -211,7 +259,7 @@ namespace Tungsten
                 string typeName,
                 string methodName,
                 string[] parameterTypeContains,
-                Dictionary<string, string> expectedHashesByVersion)
+                string[] expectedSignatures)
             {
                 RuleKey = ruleKey;
                 ConfigProperty = configProperty;
@@ -219,7 +267,22 @@ namespace Tungsten
                 TypeName = typeName;
                 MethodName = methodName;
                 ParameterTypeContains = parameterTypeContains;
-                ExpectedHashesByVersion = expectedHashesByVersion;
+                ExpectedSignatures = expectedSignatures;
+            }
+
+            public SignatureRule(
+                string ruleKey,
+                string configProperty,
+                string optimizationKey,
+                Func<Dictionary<string, Type>, MethodBase> customResolver,
+                string[] expectedSignatures)
+            {
+                RuleKey = ruleKey;
+                ConfigProperty = configProperty;
+                OptimizationKey = optimizationKey;
+                CustomResolver = customResolver;
+                ParameterTypeContains = Array.Empty<string>();
+                ExpectedSignatures = expectedSignatures;
             }
 
             public string RuleKey { get; }
@@ -228,80 +291,171 @@ namespace Tungsten
             public string TypeName { get; }
             public string MethodName { get; }
             public string[] ParameterTypeContains { get; }
-            public Dictionary<string, string> ExpectedHashesByVersion { get; }
+            public Func<Dictionary<string, Type>, MethodBase> CustomResolver { get; }
+            public string[] ExpectedSignatures { get; }
+
+            public bool MatchesSignature(string signature)
+            {
+                if (string.IsNullOrEmpty(signature) || ExpectedSignatures == null)
+                    return false;
+
+                for (int i = 0; i < ExpectedSignatures.Length; i++)
+                {
+                    if (string.Equals(ExpectedSignatures[i], signature, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+                return false;
+            }
         }
 
         public sealed class ValidationResult
         {
-            public bool ManifestUnavailableForVersion { get; set; }
-            public int CheckedRules { get; set; }
-            public int DisabledOptimizations { get; set; }
+            private readonly HashSet<string> disabledConfigProperties = new HashSet<string>(StringComparer.Ordinal);
+            private readonly HashSet<string> disabledOptimizationKeys = new HashSet<string>(StringComparer.Ordinal);
+
+            public bool WasRun { get; internal set; }
+            public int CheckedRules { get; internal set; }
+            public int DisabledOptimizations => disabledConfigProperties.Count;
+            public IReadOnlyCollection<string> DisabledConfigProperties => disabledConfigProperties;
+            public IReadOnlyCollection<string> DisabledOptimizationKeys => disabledOptimizationKeys;
+
+            public bool IsDisabled(string configProperty)
+            {
+                return !string.IsNullOrEmpty(configProperty) && disabledConfigProperties.Contains(configProperty);
+            }
+
+            internal bool MarkDisabled(string configProperty, string optimizationKey)
+            {
+                if (!string.IsNullOrEmpty(optimizationKey))
+                    disabledOptimizationKeys.Add(optimizationKey);
+
+                return !string.IsNullOrEmpty(configProperty) && disabledConfigProperties.Add(configProperty);
+            }
+        }
+
+        private static volatile ValidationResult lastResult = new ValidationResult();
+
+        public static ValidationResult LastResult => lastResult;
+
+        public static bool IsOptimizationDisabled(string configProperty)
+        {
+            return lastResult.IsDisabled(configProperty);
+        }
+
+        public static void ResetState()
+        {
+            lastResult = new ValidationResult();
+        }
+
+        /// <summary>
+        /// Re-applies boot-time IL-mismatch circuit-breaker disables after runtime circuit-breaker resets
+        /// (e.g., /tungsten reload or /tungsten unifiedruntimecircuitbreaker on).
+        /// </summary>
+        public static void ReapplyCircuitBreakerDisables()
+        {
+            var result = lastResult;
+            foreach (var key in result.DisabledOptimizationKeys)
+            {
+                OptimizationRuntimeCircuitBreaker.Disable(key, "IL signature mismatch", emitLog: false);
+            }
         }
 
         public static ValidationResult ValidateAndApply(ICoreServerAPI api, TungstenConfig config)
+        {
+            var result = ValidateRules(api, config, rules);
+            lastResult = result;
+            return result;
+        }
+
+        internal static ValidationResult ValidateSingleRuleForTesting(
+            ICoreServerAPI api,
+            TungstenConfig config,
+            string ruleKey,
+            string configProperty,
+            string optimizationKey,
+            string typeName,
+            string methodName,
+            string[] parameterTypeContains,
+            string[] expectedSignatures,
+            bool updateLastResult = false)
+        {
+            var syntheticRule = new SignatureRule(
+                ruleKey,
+                configProperty,
+                optimizationKey,
+                typeName,
+                methodName,
+                parameterTypeContains ?? Array.Empty<string>(),
+                expectedSignatures ?? Array.Empty<string>());
+
+            var result = ValidateRules(api, config, new[] { syntheticRule });
+            if (updateLastResult)
+                lastResult = result;
+
+            return result;
+        }
+
+        private static ValidationResult ValidateRules(
+            ICoreServerAPI api,
+            TungstenConfig config,
+            SignatureRule[] ruleSet)
         {
             var result = new ValidationResult();
             if (api == null || config == null || !config.EnableIlSignatureManifestValidation)
                 return result;
 
-            string version = NormalizeVersion(GameVersion.ShortGameVersion);
-            if (!Rules.Any(r => r.ExpectedHashesByVersion.ContainsKey(version)))
-            {
-                api.Logger.Warning(
-                    "[Tungsten] [ILSignatureManifest] No built-in manifest for game version " + version +
-                    ". Validation will be disabled and vanilla-safe patching behavior will remain."
-                );
-                result.ManifestUnavailableForVersion = true;
-                return result;
-            }
+            result.WasRun = true;
+            var typeCache = new Dictionary<string, Type>(StringComparer.Ordinal);
+            var signatureCache = new Dictionary<MethodBase, string>();
 
-            foreach (var rule in Rules)
+            foreach (var rule in ruleSet)
             {
                 if (!GetConfigFlag(config, rule.ConfigProperty))
                     continue;
 
-                if (!rule.ExpectedHashesByVersion.TryGetValue(version, out string expectedHash))
-                    continue;
-
                 result.CheckedRules++;
 
-                if (!TryResolveMethod(rule, out MethodInfo method))
+                if (!TryResolveMethod(rule, typeCache, out MethodBase method, out string resolveError))
                 {
-                    DisableOptimizationForRule(api, config, rule, "target method not found");
-                    result.DisabledOptimizations++;
+                    RecordInMemoryDisable(api, result, rule, resolveError);
                     continue;
                 }
 
-                if (!TryComputeMethodHash(method, out string currentHash))
+                if (!signatureCache.TryGetValue(method, out string currentSignature))
                 {
-                    DisableOptimizationForRule(api, config, rule, "could not compute IL hash");
-                    result.DisabledOptimizations++;
-                    continue;
+                    if (!TryComputeCanonicalSignature(method, out currentSignature, out string hashError))
+                    {
+                        RecordInMemoryDisable(api, result, rule, "could not compute canonical IL signature (" + hashError + ")");
+                        continue;
+                    }
+                    signatureCache[method] = currentSignature;
                 }
 
-                if (!string.Equals(currentHash, expectedHash, StringComparison.OrdinalIgnoreCase))
+                if (!rule.MatchesSignature(currentSignature))
                 {
-                    DisableOptimizationForRule(
+                    RecordInMemoryDisable(
                         api,
-                        config,
+                        result,
                         rule,
-                        "IL hash mismatch (expected " + expectedHash + ", got " + currentHash + ")"
+                        "canonical IL signature mismatch (got " + currentSignature + ")"
                     );
-                    result.DisabledOptimizations++;
                 }
             }
 
+            string version = NormalizeVersion(GameVersion.ShortGameVersion);
             if (result.DisabledOptimizations == 0)
             {
                 api.Logger.Notification(
-                    "[Tungsten] [ILSignatureManifest] Validation passed (" + result.CheckedRules + " rule(s) checked)"
+                    "[Tungsten] [ILSignatureManifest] Validation passed (" + result.CheckedRules +
+                    " rule(s) checked on game version " + version + ")"
                 );
             }
             else
             {
                 api.Logger.Warning(
-                    "[Tungsten] [ILSignatureManifest] Disabled " + result.DisabledOptimizations +
-                    " optimization(s) due to signature mismatch; falling back to vanilla paths"
+                    "[Tungsten] [ILSignatureManifest] Skipped " + result.DisabledOptimizations +
+                    " optimization(s) in memory due to IL signature mismatch on game version " + version +
+                    "; falling back to vanilla paths (tungsten.json not modified)"
                 );
             }
 
@@ -311,7 +465,7 @@ namespace Tungsten
         private static string NormalizeVersion(string version)
         {
             if (string.IsNullOrWhiteSpace(version))
-                return string.Empty;
+                return "unknown";
 
             string core = version.Split('-')[0];
             string[] parts = core.Split('.');
@@ -321,19 +475,60 @@ namespace Tungsten
             return core;
         }
 
-        private static bool TryResolveMethod(SignatureRule rule, out MethodInfo method)
+        private static Type ResolveTypeCached(string typeName, Dictionary<string, Type> typeCache)
+        {
+            if (string.IsNullOrEmpty(typeName))
+                return null;
+
+            if (!typeCache.TryGetValue(typeName, out Type resolved))
+            {
+                resolved = AccessTools.TypeByName(typeName);
+                typeCache[typeName] = resolved;
+            }
+
+            return resolved;
+        }
+
+        private static bool TryResolveMethod(
+            SignatureRule rule,
+            Dictionary<string, Type> typeCache,
+            out MethodBase method,
+            out string error)
         {
             method = null;
-            var type = AccessTools.TypeByName(rule.TypeName);
-            if (type == null)
-                return false;
+            error = null;
 
-            BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
-            foreach (var candidate in type.GetMethods(flags))
+            if (rule.CustomResolver != null)
             {
-                if (!string.Equals(candidate.Name, rule.MethodName, StringComparison.Ordinal))
-                    continue;
+                method = rule.CustomResolver(typeCache);
+                if (method == null)
+                {
+                    error = "target method not found or ambiguous";
+                    return false;
+                }
+                return true;
+            }
 
+            var type = ResolveTypeCached(rule.TypeName, typeCache);
+            if (type == null)
+            {
+                error = "target type not found (" + rule.TypeName + ")";
+                return false;
+            }
+
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic |
+                                       BindingFlags.Instance | BindingFlags.Static |
+                                       BindingFlags.DeclaredOnly;
+
+            IEnumerable<MethodBase> candidates = string.Equals(rule.MethodName, ".ctor", StringComparison.Ordinal)
+                ? type.GetConstructors(flags)
+                : type.GetMethods(flags).Where(m => string.Equals(m.Name, rule.MethodName, StringComparison.Ordinal));
+
+            MethodBase found = null;
+            int matches = 0;
+
+            foreach (var candidate in candidates)
+            {
                 var parameters = candidate.GetParameters();
                 if (parameters.Length != rule.ParameterTypeContains.Length)
                     continue;
@@ -341,7 +536,7 @@ namespace Tungsten
                 bool match = true;
                 for (int i = 0; i < parameters.Length; i++)
                 {
-                    string fullName = parameters[i].ParameterType.FullName ?? string.Empty;
+                    string fullName = parameters[i].ParameterType.FullName ?? parameters[i].ParameterType.Name;
                     if (!fullName.Contains(rule.ParameterTypeContains[i], StringComparison.Ordinal))
                     {
                         match = false;
@@ -352,44 +547,360 @@ namespace Tungsten
                 if (!match)
                     continue;
 
-                method = candidate;
+                found = candidate;
+                matches++;
+            }
+
+            if (matches == 1)
+            {
+                method = found;
                 return true;
+            }
+
+            error = matches == 0
+                ? "target method not found"
+                : "target method resolution ambiguous (" + matches + " matches)";
+            return false;
+        }
+
+        private static MethodBase ResolveGenTerraGenerate(Dictionary<string, Type> typeCache)
+        {
+            var genTerraType = ResolveTypeCached("Vintagestory.ServerMods.GenTerra", typeCache);
+            return GenTerraBitArrayOptimizer.ResolveGenerateMethod(genTerraType);
+        }
+
+        private static MethodBase ResolveGenTerraBitArrayLambda(Dictionary<string, Type> typeCache)
+        {
+            var genTerraType = ResolveTypeCached("Vintagestory.ServerMods.GenTerra", typeCache);
+            return GenTerraBitArrayOptimizer.ResolveParallelLambda(genTerraType);
+        }
+
+        /// <summary>
+        /// Computes a deterministic, token-independent SHA-256 fingerprint of a method or
+        /// constructor's original unpatched IL instructions.
+        /// </summary>
+        public static bool TryComputeCanonicalSignature(MethodBase method, out string signature)
+        {
+            return TryComputeCanonicalSignature(method, out signature, out _);
+        }
+
+        private static bool TryComputeCanonicalSignature(MethodBase method, out string signature, out string error)
+        {
+            signature = null;
+            error = null;
+
+            if (method == null)
+            {
+                error = "null method";
+                return false;
+            }
+
+            try
+            {
+                var body = method.GetMethodBody();
+                if (body == null)
+                {
+                    error = "method has no IL body";
+                    return false;
+                }
+
+                var sb = new StringBuilder(2048);
+                var visited = new HashSet<MethodBase>();
+                if (!AppendMethodCanonical(sb, method, method.DeclaringType, visited, out error))
+                    return false;
+
+                byte[] digest = SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()));
+                signature = Convert.ToHexStringLower(digest);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.GetType().Name + ": " + ex.Message;
+                return false;
+            }
+        }
+
+        private static bool AppendMethodCanonical(
+            StringBuilder sb,
+            MethodBase method,
+            Type rootDeclaringType,
+            HashSet<MethodBase> visited,
+            out string error)
+        {
+            error = null;
+            if (!visited.Add(method))
+                return true;
+
+            var body = method.GetMethodBody();
+            if (body == null)
+            {
+                error = "method has no IL body";
+                return false;
+            }
+
+            var instrs = PatchProcessor.GetOriginalInstructions(method);
+            if (instrs == null || instrs.Count == 0)
+            {
+                error = "no original IL instructions";
+                return false;
+            }
+
+            var labelIndex = new Dictionary<Label, int>();
+            for (int i = 0; i < instrs.Count; i++)
+            {
+                var labels = instrs[i].labels;
+                for (int l = 0; l < labels.Count; l++)
+                {
+                    labelIndex[labels[l]] = i;
+                }
+            }
+
+            sb.Append("SIG:").Append(FormatMember(method)).Append('\n');
+            sb.Append("INITLOCALS:").Append(body.InitLocals ? '1' : '0').Append('\n');
+            var localVariables = body.LocalVariables;
+            for (int i = 0; i < localVariables.Count; i++)
+            {
+                var lv = localVariables[i];
+                sb.Append("LV:")
+                  .Append(lv.LocalIndex.ToString(CultureInfo.InvariantCulture))
+                  .Append(':')
+                  .Append(FormatType(lv.LocalType))
+                  .Append(lv.IsPinned ? ":P" : string.Empty)
+                  .Append('\n');
+            }
+
+            List<MethodInfo> nestedLambdas = null;
+
+            for (int i = 0; i < instrs.Count; i++)
+            {
+                var ci = instrs[i];
+                var blocks = ci.blocks;
+                for (int b = 0; b < blocks.Count; b++)
+                {
+                    sb.Append("BLK:")
+                      .Append(((int)blocks[b].blockType).ToString(CultureInfo.InvariantCulture))
+                      .Append(':')
+                      .Append(FormatType(blocks[b].catchType))
+                      .Append('\n');
+                }
+
+                sb.Append(NormalizeOpcode(ci.opcode).ToString("x4", CultureInfo.InvariantCulture)).Append(':');
+                AppendOperand(sb, ci.opcode, ci.operand, i, labelIndex, rootDeclaringType, ref nestedLambdas);
+                sb.Append('\n');
+            }
+
+            if (nestedLambdas != null)
+            {
+                for (int i = 0; i < nestedLambdas.Count; i++)
+                {
+                    sb.Append("NESTED:\n");
+                    if (!AppendMethodCanonical(sb, nestedLambdas[i], rootDeclaringType, visited, out error))
+                        return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static short NormalizeOpcode(OpCode opcode)
+        {
+            if (opcode == OpCodes.Br_S) return OpCodes.Br.Value;
+            if (opcode == OpCodes.Brfalse_S) return OpCodes.Brfalse.Value;
+            if (opcode == OpCodes.Brtrue_S) return OpCodes.Brtrue.Value;
+            if (opcode == OpCodes.Beq_S) return OpCodes.Beq.Value;
+            if (opcode == OpCodes.Bge_S) return OpCodes.Bge.Value;
+            if (opcode == OpCodes.Bgt_S) return OpCodes.Bgt.Value;
+            if (opcode == OpCodes.Ble_S) return OpCodes.Ble.Value;
+            if (opcode == OpCodes.Blt_S) return OpCodes.Blt.Value;
+            if (opcode == OpCodes.Bne_Un_S) return OpCodes.Bne_Un.Value;
+            if (opcode == OpCodes.Bge_Un_S) return OpCodes.Bge_Un.Value;
+            if (opcode == OpCodes.Bgt_Un_S) return OpCodes.Bgt_Un.Value;
+            if (opcode == OpCodes.Ble_Un_S) return OpCodes.Ble_Un.Value;
+            if (opcode == OpCodes.Blt_Un_S) return OpCodes.Blt_Un.Value;
+            if (opcode == OpCodes.Leave_S) return OpCodes.Leave.Value;
+            return opcode.Value;
+        }
+
+        private static bool IsNestedCompilerGenerated(MethodInfo candidate, Type outerDeclaringType)
+        {
+            if (outerDeclaringType == null || candidate?.DeclaringType == null)
+                return false;
+
+            Type decl = candidate.DeclaringType;
+            bool isCompilerGen = decl.IsDefined(typeof(CompilerGeneratedAttribute), false) ||
+                                 decl.Name.StartsWith("<>", StringComparison.Ordinal);
+            if (!isCompilerGen)
+                return false;
+
+            Type cur = decl.DeclaringType;
+            while (cur != null)
+            {
+                if (cur == outerDeclaringType)
+                    return true;
+                cur = cur.DeclaringType;
             }
 
             return false;
         }
 
-        private static bool TryComputeMethodHash(MethodInfo method, out string hash)
+        private static void AppendOperand(
+            StringBuilder sb,
+            OpCode opcode,
+            object operand,
+            int instructionIndex,
+            Dictionary<Label, int> labelIndex,
+            Type rootDeclaringType,
+            ref List<MethodInfo> nestedLambdas)
         {
-            hash = null;
-            try
+            switch (operand)
             {
-                var body = method.GetMethodBody();
-                if (body == null)
-                    return false;
-
-                var il = body.GetILAsByteArray();
-                if (il == null || il.Length == 0)
-                    return false;
-
-                using var sha = SHA256.Create();
-                var digest = sha.ComputeHash(il);
-                hash = ToHex(digest);
-                return true;
-            }
-            catch
-            {
-                return false;
+                case null:
+                    break;
+                case MethodBase mb:
+                    sb.Append("M:").Append(FormatMember(mb));
+                    if (opcode == OpCodes.Ldftn && mb is MethodInfo mi && IsNestedCompilerGenerated(mi, rootDeclaringType))
+                    {
+                        nestedLambdas ??= new List<MethodInfo>();
+                        nestedLambdas.Add(mi);
+                    }
+                    break;
+                case FieldInfo fi:
+                    sb.Append("F:")
+                      .Append(FormatType(fi.DeclaringType))
+                      .Append("::")
+                      .Append(NormalizeCompilerName(fi.Name))
+                      .Append(':')
+                      .Append(FormatType(fi.FieldType));
+                    break;
+                case Type ty:
+                    sb.Append("T:").Append(FormatType(ty));
+                    break;
+                case string s:
+                    sb.Append("S:").Append(s.Length.ToString(CultureInfo.InvariantCulture)).Append(':').Append(s);
+                    break;
+                case Label lbl:
+                    sb.Append("B:")
+                      .Append(labelIndex.TryGetValue(lbl, out int targetIdx)
+                          ? (targetIdx - instructionIndex).ToString(CultureInfo.InvariantCulture)
+                          : "?");
+                    break;
+                case Label[] lbls:
+                    sb.Append("SW:");
+                    for (int k = 0; k < lbls.Length; k++)
+                    {
+                        if (k > 0) sb.Append(',');
+                        sb.Append(labelIndex.TryGetValue(lbls[k], out int targetIdx2)
+                            ? (targetIdx2 - instructionIndex).ToString(CultureInfo.InvariantCulture)
+                            : "?");
+                    }
+                    break;
+                case LocalVariableInfo lv:
+                    sb.Append("L:")
+                      .Append(lv.LocalIndex.ToString(CultureInfo.InvariantCulture))
+                      .Append(':')
+                      .Append(FormatType(lv.LocalType));
+                    if (lv.IsPinned)
+                        sb.Append(":P");
+                    break;
+                case float f:
+                    sb.Append("R4:").Append(BitConverter.SingleToInt32Bits(f).ToString("x8", CultureInfo.InvariantCulture));
+                    break;
+                case double d:
+                    sb.Append("R8:").Append(BitConverter.DoubleToInt64Bits(d).ToString("x16", CultureInfo.InvariantCulture));
+                    break;
+                case IFormattable formattable:
+                    sb.Append("N:")
+                      .Append(operand.GetType().Name)
+                      .Append(':')
+                      .Append(formattable.ToString(null, CultureInfo.InvariantCulture));
+                    break;
+                default:
+                    sb.Append("O:").Append(operand);
+                    break;
             }
         }
 
-        private static string ToHex(byte[] bytes)
+        private static string NormalizeCompilerName(string name)
         {
-            var sb = new StringBuilder(bytes.Length * 2);
-            foreach (byte b in bytes)
+            if (string.IsNullOrEmpty(name))
+                return string.Empty;
+
+            name = CompilerDisplayClassRegex().Replace(name, "<>c__DisplayClass_$1");
+            name = CompilerCacheFieldRegex().Replace(name, "<>9__$1");
+            name = CompilerLambdaRegex().Replace(name, "$1_$2");
+            name = CompilerStateMachineRegex().Replace(name, "d__");
+            return name;
+        }
+
+        private static string FormatType(Type type)
+        {
+            if (type == null)
+                return string.Empty;
+
+            if (type.IsGenericParameter)
+                return (type.IsGenericMethodParameter ? "!!" : "!") + type.GenericParameterPosition.ToString(CultureInfo.InvariantCulture);
+
+            if (type.IsByRef)
+                return FormatType(type.GetElementType()) + "&";
+
+            if (type.IsPointer)
+                return FormatType(type.GetElementType()) + "*";
+
+            if (type.IsArray)
+                return FormatType(type.GetElementType()) + "[" + new string(',', type.GetArrayRank() - 1) + "]";
+
+            if (type.IsGenericType)
             {
-                sb.Append(b.ToString("x2"));
+                var def = type.GetGenericTypeDefinition();
+                string defName = NormalizeCompilerName(def.FullName ?? def.Name);
+                var args = type.GetGenericArguments();
+                var sb = new StringBuilder(defName.Length + 16);
+                sb.Append(defName).Append('<');
+                for (int i = 0; i < args.Length; i++)
+                {
+                    if (i > 0) sb.Append(',');
+                    sb.Append(FormatType(args[i]));
+                }
+                sb.Append('>');
+                return sb.ToString();
             }
+
+            return NormalizeCompilerName(type.FullName ?? type.Name);
+        }
+
+        private static string FormatMember(MethodBase member)
+        {
+            var sb = new StringBuilder(64);
+            sb.Append(FormatType(member.DeclaringType))
+              .Append("::")
+              .Append(NormalizeCompilerName(member.Name));
+
+            if (member.IsGenericMethod)
+            {
+                var gArgs = member.GetGenericArguments();
+                sb.Append('<');
+                for (int i = 0; i < gArgs.Length; i++)
+                {
+                    if (i > 0) sb.Append(',');
+                    sb.Append(FormatType(gArgs[i]));
+                }
+                sb.Append('>');
+            }
+
+            var parameters = member.GetParameters();
+            sb.Append('(');
+            for (int i = 0; i < parameters.Length; i++)
+            {
+                if (i > 0) sb.Append(',');
+                sb.Append(FormatType(parameters[i].ParameterType));
+            }
+            sb.Append(')');
+
+            if (member is MethodInfo mi)
+            {
+                sb.Append(':').Append(FormatType(mi.ReturnType));
+            }
+
             return sb.ToString();
         }
 
@@ -402,54 +913,76 @@ namespace Tungsten
             return (bool)prop.GetValue(config);
         }
 
-        private static void DisableOptimizationForRule(
+        private static void RecordInMemoryDisable(
             ICoreServerAPI api,
-            TungstenConfig config,
+            ValidationResult result,
             SignatureRule rule,
             string reason)
         {
-            var prop = typeof(TungstenConfig).GetProperty(rule.ConfigProperty, BindingFlags.Public | BindingFlags.Instance);
-            if (prop == null || prop.PropertyType != typeof(bool))
-                return;
-
-            bool wasEnabled = (bool)prop.GetValue(config);
-            if (!wasEnabled)
-                return;
-
-            prop.SetValue(config, false);
+            result.MarkDisabled(rule.ConfigProperty, rule.OptimizationKey);
             OptimizationRuntimeCircuitBreaker.Disable(rule.OptimizationKey, "IL signature mismatch", emitLog: false);
 
             api.Logger.Warning(
-                "[Tungsten] [ILSignatureManifest] Disabled " + rule.OptimizationKey +
-                " due to rule " + rule.RuleKey + ": " + reason
+                "[Tungsten] [ILSignatureManifest] Skipping " + rule.OptimizationKey +
+                " for this session due to rule " + rule.RuleKey + ": " + reason
             );
         }
 
         /// <summary>
-        /// Dumps all current IL hashes for the running game version.
-        /// Use via /tungsten manifest dump to capture hashes for a new game version.
+        /// Dumps token-independent canonical IL signatures for all tracked rules on the running game version.
+        /// Use via /tungsten manifest to capture signatures when a game update legitimately changes a target method.
         /// </summary>
         public static void DumpCurrentHashes(ICoreServerAPI api)
         {
+            _ = DumpCurrentHashesWithSummary(api);
+        }
+
+        internal static string DumpCurrentHashesWithSummary(ICoreServerAPI api)
+        {
+            if (api == null)
+                return "Server API unavailable; cannot dump canonical IL signatures.";
+
             string version = NormalizeVersion(GameVersion.ShortGameVersion);
-            api.Logger.Notification("[Tungsten] [ILSignatureManifest] Dumping hashes for version " + version + ":");
+            api.Logger.Notification("[Tungsten] [ILSignatureManifest] Dumping canonical IL signatures for version " + version + ":");
 
-            foreach (var rule in Rules)
+            var typeCache = new Dictionary<string, Type>(StringComparer.Ordinal);
+            var signatureCache = new Dictionary<MethodBase, string>();
+            int matched = 0;
+            int mismatched = 0;
+            int notFound = 0;
+            int hashFailed = 0;
+
+            foreach (var rule in rules)
             {
-                if (!TryResolveMethod(rule, out MethodInfo method))
+                if (!TryResolveMethod(rule, typeCache, out MethodBase method, out string resolveError))
                 {
-                    api.Logger.Warning("[Tungsten] [ILSignatureManifest]   " + rule.RuleKey + " = NOT FOUND");
+                    notFound++;
+                    api.Logger.Warning("[Tungsten] [ILSignatureManifest]   " + rule.RuleKey + " = NOT FOUND (" + resolveError + ")");
                     continue;
                 }
 
-                if (!TryComputeMethodHash(method, out string hash))
+                if (!signatureCache.TryGetValue(method, out string hash))
                 {
-                    api.Logger.Warning("[Tungsten] [ILSignatureManifest]   " + rule.RuleKey + " = HASH FAILED");
-                    continue;
+                    if (!TryComputeCanonicalSignature(method, out hash, out string hashError))
+                    {
+                        hashFailed++;
+                        api.Logger.Warning("[Tungsten] [ILSignatureManifest]   " + rule.RuleKey + " = HASH FAILED (" + hashError + ")");
+                        continue;
+                    }
+                    signatureCache[method] = hash;
                 }
 
-                api.Logger.Notification("[Tungsten] [ILSignatureManifest]   [\"" + version + "\"] = \"" + hash + "\", // " + rule.RuleKey);
+                bool isMatch = rule.MatchesSignature(hash);
+                if (isMatch)
+                    matched++;
+                else
+                    mismatched++;
+
+                string status = isMatch ? "MATCH" : "MISMATCH";
+                api.Logger.Notification("[Tungsten] [ILSignatureManifest]   " + rule.RuleKey + " [" + status + "] = \"" + hash + "\"");
             }
+
+            return $"Canonical IL signatures dumped ({rules.Length} rules: {matched} match, {mismatched} mismatch, {notFound} missing, {hashFailed} error). Check server-main.log for output.";
         }
     }
 }

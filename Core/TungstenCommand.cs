@@ -137,8 +137,11 @@ namespace Tungsten
 
             if (command == "manifest")
             {
-                OptimizationIlSignatureManifestValidator.DumpCurrentHashes(mod.Api);
-                return TextCommandResult.Success("IL hashes dumped to server log. Check server-main.txt for output.");
+                if (mod.Api == null)
+                    return TextCommandResult.Error("Server API unavailable; cannot dump canonical IL signatures.");
+
+                string summary = OptimizationIlSignatureManifestValidator.DumpCurrentHashesWithSummary(mod.Api);
+                return TextCommandResult.Success(summary);
             }
 
             if (command == "diag")
@@ -263,7 +266,10 @@ namespace Tungsten
                 mod.Api.StoreModConfig(config, "tungsten.json");
                 OptimizationRuntimeCircuitBreaker.UpdateConfig(enable);
                 if (enable)
+                {
                     OptimizationRuntimeCircuitBreaker.TryResetState();
+                    OptimizationIlSignatureManifestValidator.ReapplyCircuitBreakerDisables();
+                }
 
                 return TextCommandResult.Success(
                     $"Optimization '{opt}' set to {(enable ? "ON" : "OFF")}.\n" +
@@ -287,7 +293,6 @@ namespace Tungsten
 
             if (opt == "benchmarkharness")
             {
-                setter(config, enable);
                 return mod.ToggleBenchmarkHarness(enable);
             }
 
@@ -301,26 +306,44 @@ namespace Tungsten
         private TextCommandResult ShowStatus()
         {
             var config = mod.GetConfig();
+            var manifestResult = OptimizationIlSignatureManifestValidator.LastResult;
             var status = new StringBuilder(1024);
             status.AppendLine($"Tungsten v{mod.Mod?.Info?.Version ?? "?"} - Optimizations:");
 
-            status.Append("entitylistreuse: ").Append(config.EnableEntityListReuse ? "ON" : "OFF").Append(" | ");
-            status.Append("blocklistreuse: ").Append(config.EnableBlockListReuse ? "ON" : "OFF").AppendLine();
-            status.Append("eventmanagerlistreuse: ").Append(config.EnableEventManagerListReuse ? "ON" : "OFF").Append(" | ");
-            status.Append("chunkloadingoptimization: ").Append(config.EnableChunkLoadingOptimization ? "ON" : "OFF").AppendLine();
-            status.Append("entitysimulationoptimization: ").Append(config.EnableEntitySimulationOptimization ? "ON" : "OFF").AppendLine();
-            status.Append("sendplayerentitydeathsoptimization: ").Append(config.EnableSendPlayerEntityDeathsOptimization ? "ON" : "OFF").AppendLine();
-            status.Append("physicsmanagermethodlistoptimization: ").Append(config.EnablePhysicsManagerMethodListOptimization ? "ON" : "OFF").Append(" | ");
-            status.Append("servermainlinqoptimization: ").Append(config.EnableServerMainLinqOptimization ? "ON" : "OFF").AppendLine();
-            status.Append("placeholderoptimization: ").Append(config.EnablePlaceholderOptimization ? "ON" : "OFF").AppendLine();
-            status.Append("entitydespawnpacketoptimization: ").Append(config.EnableEntityDespawnPacketOptimization ? "ON" : "OFF").AppendLine();
-            status.Append("recipebaselinqoptimization: ").Append(config.EnableRecipeBaseLinqOptimization ? "ON" : "OFF").AppendLine();
-            status.Append("broadcastlinqoptimization: ").Append(config.EnableBroadcastLinqOptimization ? "ON" : "OFF").Append(" | ");
-            status.Append("bulkentityattributespacketoptimization: ").Append(config.EnableBulkEntityAttributesPacketOptimization ? "ON" : "OFF").AppendLine();
-            status.Append("classregistryfrozenoptimization: ").Append(config.EnableClassRegistryFrozenOptimization ? "ON" : "OFF").AppendLine();
-            status.Append("genterrazeroallocoptimization: ").Append(config.EnableGenTerraZeroAllocOptimization ? "ON" : "OFF").Append(" | ");
-            status.Append("genterrabitarrayoptimization: ").Append(config.EnableGenTerraBitArrayOptimization ? "ON" : "OFF").AppendLine();
+            string OptState(bool enabledInConfig, string configProperty)
+            {
+                if (!enabledInConfig)
+                    return "OFF";
+                return manifestResult.IsDisabled(configProperty)
+                    ? "OFF (IL mismatch)"
+                    : "ON";
+            }
+
+            status.Append("entitylistreuse: ").Append(OptState(config.EnableEntityListReuse, nameof(TungstenConfig.EnableEntityListReuse))).Append(" | ");
+            status.Append("blocklistreuse: ").Append(OptState(config.EnableBlockListReuse, nameof(TungstenConfig.EnableBlockListReuse))).AppendLine();
+            status.Append("eventmanagerlistreuse: ").Append(OptState(config.EnableEventManagerListReuse, nameof(TungstenConfig.EnableEventManagerListReuse))).Append(" | ");
+            status.Append("chunkloadingoptimization: ").Append(OptState(config.EnableChunkLoadingOptimization, nameof(TungstenConfig.EnableChunkLoadingOptimization))).AppendLine();
+            status.Append("entitysimulationoptimization: ").Append(OptState(config.EnableEntitySimulationOptimization, nameof(TungstenConfig.EnableEntitySimulationOptimization))).AppendLine();
+            status.Append("sendplayerentitydeathsoptimization: ").Append(OptState(config.EnableSendPlayerEntityDeathsOptimization, nameof(TungstenConfig.EnableSendPlayerEntityDeathsOptimization))).AppendLine();
+            status.Append("physicsmanagermethodlistoptimization: ").Append(OptState(config.EnablePhysicsManagerMethodListOptimization, nameof(TungstenConfig.EnablePhysicsManagerMethodListOptimization))).Append(" | ");
+            status.Append("servermainlinqoptimization: ").Append(OptState(config.EnableServerMainLinqOptimization, nameof(TungstenConfig.EnableServerMainLinqOptimization))).AppendLine();
+            status.Append("placeholderoptimization: ").Append(OptState(config.EnablePlaceholderOptimization, nameof(TungstenConfig.EnablePlaceholderOptimization))).AppendLine();
+            status.Append("entitydespawnpacketoptimization: ").Append(OptState(config.EnableEntityDespawnPacketOptimization, nameof(TungstenConfig.EnableEntityDespawnPacketOptimization))).AppendLine();
+            status.Append("recipebaselinqoptimization: ").Append(OptState(config.EnableRecipeBaseLinqOptimization, nameof(TungstenConfig.EnableRecipeBaseLinqOptimization))).AppendLine();
+            status.Append("broadcastlinqoptimization: ").Append(OptState(config.EnableBroadcastLinqOptimization, nameof(TungstenConfig.EnableBroadcastLinqOptimization))).Append(" | ");
+            status.Append("bulkentityattributespacketoptimization: ").Append(OptState(config.EnableBulkEntityAttributesPacketOptimization, nameof(TungstenConfig.EnableBulkEntityAttributesPacketOptimization))).AppendLine();
+            status.Append("classregistryfrozenoptimization: ").Append(OptState(config.EnableClassRegistryFrozenOptimization, nameof(TungstenConfig.EnableClassRegistryFrozenOptimization))).AppendLine();
+            status.Append("genterrazeroallocoptimization: ").Append(OptState(config.EnableGenTerraZeroAllocOptimization, nameof(TungstenConfig.EnableGenTerraZeroAllocOptimization))).Append(" | ");
+            status.Append("genterrabitarrayoptimization: ").Append(OptState(config.EnableGenTerraBitArrayOptimization, nameof(TungstenConfig.EnableGenTerraBitArrayOptimization))).AppendLine();
             status.AppendLine();
+
+            string manifestStatus = !config.EnableIlSignatureManifestValidation
+                ? "OFF"
+                : !manifestResult.WasRun
+                    ? "OFF (restart required)"
+                    : manifestResult.DisabledOptimizations > 0
+                        ? $"ON (skipped={manifestResult.DisabledOptimizations})"
+                        : "ON";
 
             status.Append("Memory: AdvancedMonitoring=").Append(config.EnableAdvancedMonitoring ? "ON" : "OFF").Append(", ");
             status.Append("Trimming=").Append(config.EnableCapacityTrimming ? "ON" : "OFF").Append(", ");
@@ -328,7 +351,7 @@ namespace Tungsten
             status.Append("PoolConcurrent=").Append(config.EnableReusableCollectionPoolConcurrentOptimization ? "ON" : "OFF").Append(", ");
             status.Append("PoolCtorCache=").Append(config.EnableReusableCollectionPoolConstructorCacheOptimization ? "ON" : "OFF").Append(", ");
             status.Append("RuntimeCB=").Append(config.EnableUnifiedRuntimeCircuitBreaker ? "ON" : "OFF").Append(", ");
-            status.Append("ILManifest=").Append(config.EnableIlSignatureManifestValidation ? "ON" : "OFF").Append(", ");
+            status.Append("ILManifest=").Append(manifestStatus).Append(", ");
             status.Append("Capacity=").Append(config.TargetCollectionCapacity).Append(", ");
             status.Append("ThreadLocals=").Append(ThreadLocalRegistry.Count).AppendLine();
             status.Append("Runtime: ").Append(OptimizationRuntimeCircuitBreaker.GetStatusSummary()).AppendLine();
