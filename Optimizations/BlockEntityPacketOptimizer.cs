@@ -69,6 +69,7 @@ namespace Tungsten
 
         private static MethodInfo itemStackToBytesMethod;
         private static MethodInfo treeToBytesMethod;
+        private static MethodInfo[] bypassedAttributeToBytesMethods;
         private static MethodInfo slotsToTreeMethod;
         private static MethodInfo inWorldContainerToTreeMethod;
 
@@ -83,6 +84,9 @@ namespace Tungsten
 
         [ThreadStatic]
         private static bool activeScopeItemStackDirect;
+
+        [ThreadStatic]
+        private static Type activeScopeVerifiedInventoryType;
 
         private static string[] CreateSlotKeys(int count)
         {
@@ -714,11 +718,24 @@ namespace Tungsten
 
             itemStackToBytesMethod = AccessTools.Method(typeof(ItemStack), nameof(ItemStack.ToBytes), new[] { typeof(BinaryWriter) });
             treeToBytesMethod = AccessTools.Method(typeof(TreeAttribute), nameof(TreeAttribute.ToBytes), new[] { typeof(BinaryWriter) });
+            bypassedAttributeToBytesMethods = new[]
+            {
+                AccessTools.Method(typeof(BoolAttribute), nameof(BoolAttribute.ToBytes), new[] { typeof(BinaryWriter) }),
+                AccessTools.Method(typeof(IntAttribute), nameof(IntAttribute.ToBytes), new[] { typeof(BinaryWriter) }),
+                AccessTools.Method(typeof(LongAttribute), nameof(LongAttribute.ToBytes), new[] { typeof(BinaryWriter) }),
+                AccessTools.Method(typeof(FloatAttribute), nameof(FloatAttribute.ToBytes), new[] { typeof(BinaryWriter) }),
+                AccessTools.Method(typeof(DoubleAttribute), nameof(DoubleAttribute.ToBytes), new[] { typeof(BinaryWriter) }),
+                AccessTools.Method(typeof(StringAttribute), nameof(StringAttribute.ToBytes), new[] { typeof(BinaryWriter) }),
+                AccessTools.Method(typeof(ByteArrayAttribute), nameof(ByteArrayAttribute.ToBytes), new[] { typeof(BinaryWriter) }),
+                AccessTools.Method(typeof(StringArrayAttribute), nameof(StringArrayAttribute.ToBytes), new[] { typeof(BinaryWriter) }),
+                AccessTools.Method(typeof(ItemstackAttribute), nameof(ItemstackAttribute.ToBytes), new[] { typeof(BinaryWriter) })
+            };
             slotsToTreeMethod = slotsToTreeAttributes;
             inWorldContainerToTreeMethod = inWorldContainerToTree;
 
             if (getBlockEntityData == null || blockEntityToPacket == null || slotsToTreeAttributes == null ||
-                itemStackToBytesMethod == null || treeToBytesMethod == null)
+                itemStackToBytesMethod == null || treeToBytesMethod == null ||
+                Array.Exists(bypassedAttributeToBytesMethods, m => m == null))
             {
                 OptimizationRuntimeCircuitBreaker.Disable(
                     OptimizationKey,
@@ -927,26 +944,46 @@ namespace Tungsten
             return false;
         }
 
-        private static bool IsVerifiedVanillaBlockEntity(BlockEntity blockEntity)
+        private static bool HasForeignBypassedSerializerPatch()
         {
+            if (HasForeignHarmonyPatches(treeToBytesMethod))
+                return true;
+
+            MethodInfo[] methods = bypassedAttributeToBytesMethods;
+            if (methods != null)
+            {
+                for (int i = 0; i < methods.Length; i++)
+                {
+                    if (HasForeignHarmonyPatches(methods[i]))
+                        return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsVerifiedVanillaBlockEntity(BlockEntity blockEntity, out Type verifiedInventoryType)
+        {
+            verifiedInventoryType = null;
             if (blockEntity == null)
                 return false;
 
             if (Environment.CurrentManagedThreadId != RuntimeEnv.ServerMainThreadId)
                 return false;
 
-            if (HasForeignHarmonyPatches(treeToBytesMethod))
+            if (HasForeignBypassedSerializerPatch())
                 return false;
 
             Type entityType = blockEntity.GetType();
             if (!IsVanillaType(entityType) || HasForeignToTreePatch(entityType))
                 return false;
 
-            if (blockEntity is IBlockEntityContainer container &&
-                container.Inventory != null &&
-                !IsVanillaType(container.Inventory.GetType()))
+            if (blockEntity is IBlockEntityContainer container && container.Inventory != null)
             {
-                return false;
+                Type inventoryType = container.Inventory.GetType();
+                if (!IsVanillaType(inventoryType) || HasForeignToTreePatch(inventoryType))
+                    return false;
+                verifiedInventoryType = inventoryType;
             }
 
             var behaviors = blockEntity.Behaviors;
@@ -963,11 +1000,12 @@ namespace Tungsten
                     if (!IsVanillaType(behaviorType) || HasForeignToTreePatch(behaviorType))
                         return false;
 
-                    if (behavior is IBlockEntityContainer behaviorContainer &&
-                        behaviorContainer.Inventory != null &&
-                        !IsVanillaType(behaviorContainer.Inventory.GetType()))
+                    if (behavior is IBlockEntityContainer behaviorContainer && behaviorContainer.Inventory != null)
                     {
-                        return false;
+                        Type behaviorInventoryType = behaviorContainer.Inventory.GetType();
+                        if (!IsVanillaType(behaviorInventoryType) || HasForeignToTreePatch(behaviorInventoryType))
+                            return false;
+                        verifiedInventoryType ??= behaviorInventoryType;
                     }
                 }
             }
@@ -978,7 +1016,7 @@ namespace Tungsten
         public static void SerializeBlockEntity(BlockEntity blockEntity, BinaryWriter writer)
         {
             PacketTreePool pool = mainThreadPool;
-            if (!active || !circuitFlag.IsActive || pool == null || activeScopePool != null || !IsVerifiedVanillaBlockEntity(blockEntity))
+            if (!active || !circuitFlag.IsActive || pool == null || activeScopePool != null || !IsVerifiedVanillaBlockEntity(blockEntity, out Type verifiedInventoryType))
             {
                 var vanillaTree = new TreeAttribute();
                 blockEntity.ToTreeAttributes(vanillaTree);
@@ -986,13 +1024,13 @@ namespace Tungsten
                 return;
             }
 
-            SerializeWithPooledTree(blockEntity, writer, pool);
+            SerializeWithPooledTree(blockEntity, writer, pool, verifiedInventoryType);
         }
 
         public static void SerializeBlockEntityToStream(BlockEntity blockEntity, FastMemoryStream stream)
         {
             PacketTreePool pool = mainThreadPool;
-            if (!active || !circuitFlag.IsActive || pool == null || activeScopePool != null || !IsVerifiedVanillaBlockEntity(blockEntity))
+            if (!active || !circuitFlag.IsActive || pool == null || activeScopePool != null || !IsVerifiedVanillaBlockEntity(blockEntity, out Type verifiedInventoryType))
             {
                 var vanillaWriter = new BinaryWriter(stream);
                 var vanillaTree = new TreeAttribute();
@@ -1004,7 +1042,7 @@ namespace Tungsten
             BinaryWriter writer = pool.GetWriter(stream);
             try
             {
-                SerializeWithPooledTree(blockEntity, writer, pool);
+                SerializeWithPooledTree(blockEntity, writer, pool, verifiedInventoryType);
             }
             catch
             {
@@ -1013,10 +1051,11 @@ namespace Tungsten
             }
         }
 
-        private static void SerializeWithPooledTree(BlockEntity blockEntity, BinaryWriter writer, PacketTreePool pool)
+        private static void SerializeWithPooledTree(BlockEntity blockEntity, BinaryWriter writer, PacketTreePool pool, Type verifiedInventoryType)
         {
             activeScopePool = pool;
             activeScopeItemStackDirect = !HasForeignHarmonyPatches(itemStackToBytesMethod);
+            activeScopeVerifiedInventoryType = verifiedInventoryType;
             try
             {
                 blockEntity.ToTreeAttributes(pool.RootTree);
@@ -1026,6 +1065,7 @@ namespace Tungsten
             {
                 activeScopePool = null;
                 activeScopeItemStackDirect = false;
+                activeScopeVerifiedInventoryType = null;
                 pool.Reset();
             }
         }
@@ -1059,7 +1099,12 @@ namespace Tungsten
             if (pool == null || slotsHasForeignPatch || tree is not ReusableWriteTreeAttribute)
                 return true;
 
-            if (slots == null || __instance == null || !IsVanillaType(__instance.GetType()))
+            if (slots == null || __instance == null)
+                return true;
+
+            Type inventoryType = __instance.GetType();
+            if (!ReferenceEquals(inventoryType, activeScopeVerifiedInventoryType) &&
+                (!IsVanillaType(inventoryType) || HasForeignToTreePatch(inventoryType)))
                 return true;
 
             tree.SetInt("qslots", slots.Length);
