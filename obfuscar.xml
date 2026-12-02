@@ -44,19 +44,6 @@
 
     <SkipField type="Tungsten.Optimizations.ChunkLoadingOptimizer" name="reusableRequestList" />
 
-    <SkipField type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="reusableList1" />
-    <SkipField type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="reusableList2" />
-    <SkipField type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="reusableList3" />
-    <SkipField type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="reusableList4" />
-    <SkipField type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="reusableMapRegionList" />
-    <SkipField type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="reusableMapRegionDbList" />
-    <SkipField type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="reusableUnloadChunkList" />
-    <SkipField type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="reusableUnloadMapChunkList" />
-    <SkipField type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="reusableSendUnloadedList1" />
-    <SkipField type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="reusableSendUnloadedList2" />
-    <SkipField type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="reusableOutOfRangeList" />
-    <SkipField type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="reusableOutOfRangeHashSet" />
-
     <SkipField type="Tungsten.Optimizations.EntitySimulationOptimizer" name="reusableDespawnList" />
     <SkipField type="Tungsten.Optimizations.DepositGeneratorOptimizer" name="reusableOreBearingBlocks" />
 
@@ -80,24 +67,6 @@
     <SkipMethod type="Tungsten.Optimizations.ChunkLoadingOptimizer" name="ApplyPatches" />
     <SkipMethod type="Tungsten.Optimizations.ChunkLoadingOptimizer" name="MoveRequests_Transpiler" />
     <SkipMethod type="Tungsten.Optimizations.ChunkLoadingOptimizer" name="GetReusableRequestList" />
-    <SkipMethod type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="ApplyPatches" />
-    <SkipMethod type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="SaveDirtyUnloadedChunks_Transpiler" />
-    <SkipMethod type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="SaveDirtyMapRegions_Transpiler" />
-    <SkipMethod type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="UnloadChunkColumns_Transpiler" />
-    <SkipMethod type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="SendUnloadedChunkUnloads_Transpiler" />
-    <SkipMethod type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="SendOutOfRangeChunkUnloads_Transpiler" />
-    <SkipMethod type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="GetReusableList1" />
-    <SkipMethod type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="GetReusableList2" />
-    <SkipMethod type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="GetReusableList3" />
-    <SkipMethod type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="GetReusableList4" />
-    <SkipMethod type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="GetReusableMapRegionList" />
-    <SkipMethod type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="GetReusableMapRegionDbList" />
-    <SkipMethod type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="GetReusableUnloadChunkList" />
-    <SkipMethod type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="GetReusableUnloadMapChunkList" />
-    <SkipMethod type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="GetReusableSendUnloadedList1" />
-    <SkipMethod type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="GetReusableSendUnloadedList2" />
-    <SkipMethod type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="GetReusableOutOfRangeList" />
-    <SkipMethod type="Tungsten.Optimizations.ChunkUnloadingOptimizer" name="GetReusableOutOfRangeHashSet" />
     <SkipMethod type="Tungsten.Optimizations.EntitySimulationOptimizer" name="ApplyPatches" />
     <SkipMethod type="Tungsten.Optimizations.EntitySimulationOptimizer" name="TickEntities_Transpiler" />
     <SkipMethod type="Tungsten.Optimizations.EntitySimulationOptimizer" name="GetReusableDespawnList" />

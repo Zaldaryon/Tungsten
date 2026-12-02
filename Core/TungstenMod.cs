@@ -214,20 +214,6 @@ namespace Tungsten
                 }
             }
 
-            if (config.EnableChunkUnloadingOptimization)
-            {
-                ChunkUnloadingOptimizer chunkUnloadingOptimizer = null;
-                try
-                {
-                    chunkUnloadingOptimizer = new ChunkUnloadingOptimizer(api);
-                    chunkUnloadingOptimizer.ApplyPatches(harmony);                }
-                catch (Exception ex)
-                {
-                    chunkUnloadingOptimizer?.CleanupOnFailure();
-                    Api.Logger.Error("[Tungsten] [ChunkUnloadingOptimization] " + ex.Message);
-                }
-            }
-
             if (config.EnableEntitySimulationOptimization)
             {
                 if (EntityListReuseOptimizer.TickEntitiesPatched)
@@ -396,7 +382,6 @@ namespace Tungsten
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagBlockListReuse());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagEventManagerListReuse());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagChunkLoading());
-            Diagnostics.DiagRegistry.Register(new Diagnostics.DiagChunkUnloading());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagEntitySimulation());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagSendPlayerEntityDeaths());
             Diagnostics.DiagRegistry.Register(new Diagnostics.DiagPhysicsManagerMethodList());
@@ -446,10 +431,6 @@ namespace Tungsten
                     .HandleWith(args => tungstenCommand.Execute(args))
                 .EndSubCommand()
                 .BeginSubCommand("chunkloadingoptimization")
-                    .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
-                    .HandleWith(args => tungstenCommand.Execute(args))
-                .EndSubCommand()
-                .BeginSubCommand("chunkunloadingoptimization")
                     .WithArgs(api.ChatCommands.Parsers.WordRange("action", onOff))
                     .HandleWith(args => tungstenCommand.Execute(args))
                 .EndSubCommand()
@@ -552,7 +533,6 @@ namespace Tungsten
             if (config.EnableBlockListReuse) enabled++; else disabled.Add("BlockListReuse");
             if (config.EnableEventManagerListReuse) enabled++; else disabled.Add("EventManagerListReuse");
             if (config.EnableChunkLoadingOptimization) enabled++; else disabled.Add("ChunkLoadingOptimization");
-            if (config.EnableChunkUnloadingOptimization) enabled++; else disabled.Add("ChunkUnloadingOptimization");
             if (config.EnableEntitySimulationOptimization) enabled++; else disabled.Add("EntitySimulationOptimization");
             if (config.EnableSendPlayerEntityDeathsOptimization) enabled++; else disabled.Add("SendPlayerEntityDeathsOptimization");
             if (config.EnablePhysicsManagerMethodListOptimization) enabled++; else disabled.Add("PhysicsManagerMethodListOptimization");
@@ -566,7 +546,7 @@ namespace Tungsten
             if (config.EnableGenTerraZeroAllocOptimization) enabled++; else disabled.Add("GenTerraZeroAllocOptimization");
             if (config.EnableGenTerraBitArrayOptimization) enabled++; else disabled.Add("GenTerraBitArrayOptimization");
 
-            string msg = $"[Tungsten] Initialized ({enabled}/17 optimizations enabled)";
+            string msg = $"[Tungsten] Initialized ({enabled}/16 optimizations enabled)";
             if (disabled.Count > 0) msg += $" - Disabled: {string.Join(", ", disabled)}";
             Api.Logger.Notification(msg);
         }
@@ -810,7 +790,6 @@ namespace Tungsten
                 restartRequired |= oldConfig.EnableBlockListReuse != config.EnableBlockListReuse;
                 restartRequired |= oldConfig.EnableEventManagerListReuse != config.EnableEventManagerListReuse;
                 restartRequired |= oldConfig.EnableChunkLoadingOptimization != config.EnableChunkLoadingOptimization;
-                restartRequired |= oldConfig.EnableChunkUnloadingOptimization != config.EnableChunkUnloadingOptimization;
                 restartRequired |= oldConfig.EnableEntitySimulationOptimization != config.EnableEntitySimulationOptimization;
                 restartRequired |= oldConfig.EnableSendPlayerEntityDeathsOptimization != config.EnableSendPlayerEntityDeathsOptimization;
                 restartRequired |= oldConfig.EnablePhysicsManagerMethodListOptimization != config.EnablePhysicsManagerMethodListOptimization;
