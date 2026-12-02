@@ -33,20 +33,6 @@ namespace Tungsten
                 }
             ),
             new SignatureRule(
-                "WildcardFastMatchOptimization.fastMatch",
-                "EnableWildcardFastMatchOptimization",
-                "WildcardFastMatchOptimization",
-                "Vintagestory.API.Util.WildcardUtil",
-                "fastMatch",
-                new[] { "System.String", "System.String" },
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["1.22.0"] = "d5dfce4cea3876094958abb0bb6e3a2558d677064b53040d9707d5646fffa8a3",
-                    ["1.22.1"] = "d5dfce4cea3876094958abb0bb6e3a2558d677064b53040d9707d5646fffa8a3",
-                    ["1.22.2"] = "bb457f7496d56510381470d2aa0dc299be5d2e72186456e55302fb4fb25e980b",
-                }
-            ),
-            new SignatureRule(
                 "PhysicsManagerMethodListOptimization.SendPositionsAndAnimations",
                 "EnablePhysicsManagerMethodListOptimization",
                 "PhysicsManagerMethodListOptimization",

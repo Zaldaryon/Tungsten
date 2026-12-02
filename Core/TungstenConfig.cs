@@ -11,7 +11,6 @@ public class TungstenConfig
     public bool EnableEntitySimulationOptimization { get; set; } = true;
     public bool EnableSendPlayerEntityDeathsOptimization { get; set; } = true;
     public bool EnablePlaceholderOptimization { get; set; } = true;
-    public bool EnableWildcardFastMatchOptimization { get; set; } = true;
 
     // New optimizations (v1.3.0)
     public bool EnableEntityDespawnPacketOptimization { get; set; } = true;

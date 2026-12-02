@@ -24,7 +24,6 @@ namespace Tungsten
                 ["physicsmanagermethodlistoptimization"] = (c, v) => c.EnablePhysicsManagerMethodListOptimization = v,
                 ["servermainlinqoptimization"] = (c, v) => c.EnableServerMainLinqOptimization = v,
                 ["placeholderoptimization"] = (c, v) => c.EnablePlaceholderOptimization = v,
-                ["wildcardfastmatchoptimization"] = (c, v) => c.EnableWildcardFastMatchOptimization = v,
                 ["entitydespawnpacketoptimization"] = (c, v) => c.EnableEntityDespawnPacketOptimization = v,
                 ["recipebaselinqoptimization"] = (c, v) => c.EnableRecipeBaseLinqOptimization = v,
                 ["broadcastlinqoptimization"] = (c, v) => c.EnableBroadcastLinqOptimization = v,
@@ -244,7 +243,6 @@ namespace Tungsten
             config.EnablePhysicsManagerMethodListOptimization = enable;
             config.EnableServerMainLinqOptimization = enable;
             config.EnablePlaceholderOptimization = enable;
-            config.EnableWildcardFastMatchOptimization = enable;
             config.EnableEntityDespawnPacketOptimization = enable;
             config.EnableRecipeBaseLinqOptimization = enable;
             config.EnableBroadcastLinqOptimization = enable;
@@ -325,8 +323,7 @@ namespace Tungsten
             status.Append("sendplayerentitydeathsoptimization: ").Append(config.EnableSendPlayerEntityDeathsOptimization ? "ON" : "OFF").AppendLine();
             status.Append("physicsmanagermethodlistoptimization: ").Append(config.EnablePhysicsManagerMethodListOptimization ? "ON" : "OFF").Append(" | ");
             status.Append("servermainlinqoptimization: ").Append(config.EnableServerMainLinqOptimization ? "ON" : "OFF").AppendLine();
-            status.Append("placeholderoptimization: ").Append(config.EnablePlaceholderOptimization ? "ON" : "OFF").Append(" | ");
-            status.Append("wildcardfastmatchoptimization: ").Append(config.EnableWildcardFastMatchOptimization ? "ON" : "OFF").AppendLine();
+            status.Append("placeholderoptimization: ").Append(config.EnablePlaceholderOptimization ? "ON" : "OFF").AppendLine();
             status.Append("entitydespawnpacketoptimization: ").Append(config.EnableEntityDespawnPacketOptimization ? "ON" : "OFF").AppendLine();
             status.Append("recipebaselinqoptimization: ").Append(config.EnableRecipeBaseLinqOptimization ? "ON" : "OFF").AppendLine();
             status.Append("broadcastlinqoptimization: ").Append(config.EnableBroadcastLinqOptimization ? "ON" : "OFF").Append(" | ");
