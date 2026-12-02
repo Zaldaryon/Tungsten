@@ -76,6 +76,9 @@
     <SkipMethod type="Tungsten.DbPruneOptimizer" name="ApplyPatches" />
     <SkipMethod type="Tungsten.DbPruneOptimizer" name="PruneBackgroundLambda_Transpiler" />
     <SkipMethod type="Tungsten.DbPruneOptimizer" name="ForAllChunksOptimized" />
+    <SkipMethod type="Tungsten.ServerAssetsPacketCacheOptimizer" name="ApplyPatches" />
+    <SkipMethod type="Tungsten.ServerAssetsPacketCacheOptimizer" name="SendServerAssets_Transpiler" />
+    <SkipMethod type="Tungsten.ServerAssetsPacketCacheOptimizer" name="SendServerAssetsPacket" />
   </Module>
 
   <AssemblySearchPath path="$(InPath)" />
