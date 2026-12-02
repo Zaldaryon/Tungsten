@@ -19,7 +19,7 @@ If you'd like to support my mods and need a server of your own, check out:
 - Keep black-box behavior equivalent to vanilla gameplay logic.
 - Fail safe: if optimization safety checks fail, fallback to vanilla-like paths.
 
-## Optimization Catalog (15)
+## Optimization Catalog (14)
 
 ### Core list reuse
 1. `EnableEntityListReuse`
@@ -28,27 +28,26 @@ If you'd like to support my mods and need a server of your own, check out:
 
 ### Chunk and world flow
 4. `EnableChunkLoadingOptimization`
-5. `EnableChunkUnloadingOptimization`
 
 ### Gameplay/crafting/inventory
-6. `EnableEntitySimulationOptimization`
+5. `EnableEntitySimulationOptimization`
 
 ### Networking and server loop
-7. `EnableSendPlayerEntityDeathsOptimization`
-8. `EnablePhysicsManagerMethodListOptimization`
-9. `EnableServerMainLinqOptimization`
+6. `EnableSendPlayerEntityDeathsOptimization`
+7. `EnablePhysicsManagerMethodListOptimization`
+8. `EnableServerMainLinqOptimization`
 
 ### Registry and pattern matching
-10. `EnablePlaceholderOptimization`
+9. `EnablePlaceholderOptimization`
 
 ### Entity packets and recipe LINQ (v1.3.0)
-11. `EnableEntityDespawnPacketOptimization`
-12. `EnableRecipeBaseLinqOptimization`
+10. `EnableEntityDespawnPacketOptimization`
+11. `EnableRecipeBaseLinqOptimization`
 
 ### Broadcast, packets, and registry compaction (v1.3.1)
-13. `EnableBroadcastLinqOptimization`
-14. `EnableBulkEntityAttributesPacketOptimization`
-15. `EnableClassRegistryFrozenOptimization`
+12. `EnableBroadcastLinqOptimization`
+13. `EnableBulkEntityAttributesPacketOptimization`
+14. `EnableClassRegistryFrozenOptimization`
 
 ## Key Optimizations Summary
 - `PlaceholderOptimization`:
@@ -71,6 +70,7 @@ If you'd like to support my mods and need a server of your own, check out:
   - reduces memory waste and improves cache locality for registry lookups
 
 ## Removed optimizations
+- **Removed** `EnableChunkUnloadingOptimization` - reusing 12 thread-local collections across `ServerSystemUnloadChunks` (`SaveDirtyUnloadedChunks`, `SaveDirtyMapRegions`, `UnloadChunkColumns`, `SendUnloadedChunkUnloads`, `SendOutOfRangeChunkUnloads`) without clearing them on return kept disposed `ServerChunk`, `ServerMapChunk`, `ServerMapRegion`, `Vec3i`, and serialized `DbChunk.Data` byte arrays alive in Gen2 until the next unload pass, defeated the server's empty-server `GC.Collect()`, and bypassed capacity trimming, all to save a few list headers on infrequent unload passes (128 B on idle background save passes, ~3.4 KB per 32-block chunk crossing). An existing `EnableChunkUnloadingOptimization` key in `tungsten.json` is ignored and removed the next time the config is saved.
 - **Removed** `EnableGenTerraNativeNoiseOptimization` - the `tungsten_noise` native library shipped 4 platform binaries and loaded and validated the host binary at startup, but was never called by worldgen. Steady-state .NET 10 Release benchmarks (after Tier-1 Dynamic PGO promotion) showed vanilla managed `NewSimplexNoiseLayer.Evaluate_ImprovedXZ` and zero-alloc `ColumnNoise` running slightly faster than the `-O3 -flto -ffp-contract=off` C port (`59.7 ns` vs `61.6 ns/eval` single-point, `33.62 us` vs `34.15 us/col` single-threaded, `234.1 ms` vs `236.9 ms` median across 32 parallel chunks), because `-ffp-contract=off` prevents FMA for bit-exact parity while .NET 10 Dynamic PGO optimizes the 12-way simplex branch layout at runtime. Removing the unused loader and binaries eliminates `AllowUnsafeBlocks`, P/Invoke, and the bundled native binaries, cuts package size (`187 KB` to `80 KB`), and removes startup validation overhead. An existing `EnableGenTerraNativeNoiseOptimization` key in `tungsten.json` is ignored and removed the next time the config is saved.
 - **Removed** `EnableWildcardFastMatchOptimization` - since Vintage Story 1.22.2, vanilla `WildcardUtil.fastMatch` caches `@` regex patterns in `RegexCache` (`ConcurrentDictionary<string, Regex>`) with zero allocation per hit. Intercepting `fastMatch` allocated `needle.Substring(1)` per `@` hit, acquired all dictionary locks via `ConcurrentDictionary.Count` and incremented a shared atomic counter on every lookup, and added Harmony detour overhead to every `*` wildcard call. An existing `EnableWildcardFastMatchOptimization` key in `tungsten.json` is ignored and removed the next time the config is saved.
 - **Removed** `EnableContainerOptimization`, `EnableCookingContainerOptimization`, and `EnableGridRecipeOptimization` - reusing single small temporary lists on methods that still allocate `.ToArray()`, `.Clone()`, or LINQ iterators cost more than vanilla allocation (e.g. `BEContainer.GetNonEmptyContentStacks` and `RecipeBase.MatchesShapeLess` were slower than vanilla) while pinning `ItemStack` references in thread-local lists between calls. Existing keys in `tungsten.json` are ignored and dropped the next time the config is saved.

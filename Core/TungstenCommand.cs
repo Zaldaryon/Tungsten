@@ -18,7 +18,6 @@ namespace Tungsten
                 ["blocklistreuse"] = (c, v) => c.EnableBlockListReuse = v,
                 ["eventmanagerlistreuse"] = (c, v) => c.EnableEventManagerListReuse = v,
                 ["chunkloadingoptimization"] = (c, v) => c.EnableChunkLoadingOptimization = v,
-                ["chunkunloadingoptimization"] = (c, v) => c.EnableChunkUnloadingOptimization = v,
                 ["entitysimulationoptimization"] = (c, v) => c.EnableEntitySimulationOptimization = v,
                 ["sendplayerentitydeathsoptimization"] = (c, v) => c.EnableSendPlayerEntityDeathsOptimization = v,
                 ["physicsmanagermethodlistoptimization"] = (c, v) => c.EnablePhysicsManagerMethodListOptimization = v,
@@ -230,7 +229,6 @@ namespace Tungsten
             config.EnableBlockListReuse = enable;
             config.EnableEventManagerListReuse = enable;
             config.EnableChunkLoadingOptimization = enable;
-            config.EnableChunkUnloadingOptimization = enable;
             config.EnableEntitySimulationOptimization = enable;
             config.EnableSendPlayerEntityDeathsOptimization = enable;
             config.EnablePhysicsManagerMethodListOptimization = enable;
@@ -310,7 +308,6 @@ namespace Tungsten
             status.Append("blocklistreuse: ").Append(config.EnableBlockListReuse ? "ON" : "OFF").AppendLine();
             status.Append("eventmanagerlistreuse: ").Append(config.EnableEventManagerListReuse ? "ON" : "OFF").Append(" | ");
             status.Append("chunkloadingoptimization: ").Append(config.EnableChunkLoadingOptimization ? "ON" : "OFF").AppendLine();
-            status.Append("chunkunloadingoptimization: ").Append(config.EnableChunkUnloadingOptimization ? "ON" : "OFF").Append(" | ");
             status.Append("entitysimulationoptimization: ").Append(config.EnableEntitySimulationOptimization ? "ON" : "OFF").AppendLine();
             status.Append("sendplayerentitydeathsoptimization: ").Append(config.EnableSendPlayerEntityDeathsOptimization ? "ON" : "OFF").AppendLine();
             status.Append("physicsmanagermethodlistoptimization: ").Append(config.EnablePhysicsManagerMethodListOptimization ? "ON" : "OFF").Append(" | ");
