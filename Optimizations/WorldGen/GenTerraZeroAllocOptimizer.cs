@@ -2,7 +2,6 @@ using HarmonyLib;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
@@ -23,8 +22,7 @@ namespace Tungsten
     ///   GenTerra column, with size-indexed buckets (0..MaxOctaveBucketSize - 1) for OctaveEntry[] and
     ///   PastEvaluation[] (preserving exact array.Length for Noise/NoiseSign) and bounded scratch reuse
     ///   for the non-escaping double[] and int[] constructor buffers.
-    /// - Leaves GenTerra.generate() and its Parallel.For lambda unpatched in normal gameplay (A/B diagnostic
-    ///   patches attach only while DiagGenTerraZeroAlloc is enabled).
+    /// - Leaves GenTerra.generate() and its Parallel.For lambda unpatched.
     /// </summary>
     public sealed class GenTerraZeroAllocOptimizer
     {
@@ -32,7 +30,6 @@ namespace Tungsten
         private const int MaxOctaveBucketSize = 32;
 
         private static ICoreServerAPI staticApi;
-        private static Harmony activeHarmony;
         private static volatile bool applied;
         private static volatile bool circuitActive;
         private static volatile bool columnNoiseTranspilerSucceeded;
@@ -41,11 +38,8 @@ namespace Tungsten
         private static NewNormalizedSimplexFractalNoise genTerraTerrainNoise;
         private static FieldInfo terrainNoiseField;
         private static MethodInfo initWorldGenMethod;
-        private static MethodInfo generateMethod;
         private static Type octaveEntryType;
         private static Type pastEvalType;
-        private static bool diagnosticPatchAttached;
-        private static readonly Lock diagPatchLock = new();
 
         [ThreadStatic] private static ColumnPoolState threadPoolState;
 
@@ -78,22 +72,17 @@ namespace Tungsten
 
         public static void Dispose()
         {
-            DetachDiagnosticPatch();
             applied = false;
             circuitActive = false;
             columnNoiseTranspilerSucceeded = false;
             genTerraTerrainNoise = null;
             terrainNoiseField = null;
             initWorldGenMethod = null;
-            generateMethod = null;
-            activeHarmony = null;
             staticApi = null;
-            Diagnostics.DiagGenTerraZeroAlloc.s_usePoolThisPass = true;
         }
 
         public void ApplyPatches(Harmony harmony)
         {
-            activeHarmony = harmony;
             applied = true;
             disableLogGate = 0;
             columnNoiseTranspilerSucceeded = false;
@@ -112,7 +101,6 @@ namespace Tungsten
 
             terrainNoiseField = AccessTools.Field(genTerraType, "terrainNoise");
             initWorldGenMethod = AccessTools.Method(genTerraType, "initWorldGen");
-            generateMethod = AccessTools.Method(genTerraType, "generate");
 
             var columnNoiseType = typeof(NewNormalizedSimplexFractalNoise).GetNestedType(
                 "ColumnNoise", BindingFlags.Public | BindingFlags.NonPublic);
@@ -307,9 +295,7 @@ namespace Tungsten
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static ColumnPoolState TryGetGenTerraPool(NewNormalizedSimplexFractalNoise terrainNoise)
         {
-            if (!ReferenceEquals(terrainNoise, genTerraTerrainNoise) ||
-                !circuitActive ||
-                !Diagnostics.DiagGenTerraZeroAlloc.s_usePoolThisPass)
+            if (!ReferenceEquals(terrainNoise, genTerraTerrainNoise) || !circuitActive)
             {
                 return null;
             }
@@ -330,11 +316,17 @@ namespace Tungsten
         public static double[] GetPooledScratchDoubles(int size, ColumnPoolState pool)
         {
             if ((uint)size > MaxOctaveBucketSize)
+            {
+                Diagnostics.DiagGenTerraZeroAlloc.OnAllocate();
                 return new double[size];
+            }
 
             double[] buffer = pool.ScratchDoubles;
             if (buffer != null && buffer.Length >= size)
+            {
+                Diagnostics.DiagGenTerraZeroAlloc.OnReuse();
                 return buffer;
+            }
 
             return CreateScratchDoubles(size, pool);
         }
@@ -344,6 +336,7 @@ namespace Tungsten
         {
             var buffer = new double[size];
             pool.ScratchDoubles = buffer;
+            Diagnostics.DiagGenTerraZeroAlloc.OnAllocate();
             return buffer;
         }
 
@@ -352,11 +345,17 @@ namespace Tungsten
         public static int[] GetPooledScratchInts(int size, ColumnPoolState pool)
         {
             if ((uint)size > MaxOctaveBucketSize)
+            {
+                Diagnostics.DiagGenTerraZeroAlloc.OnAllocate();
                 return new int[size];
+            }
 
             int[] buffer = pool.ScratchInts;
             if (buffer != null && buffer.Length >= size)
+            {
+                Diagnostics.DiagGenTerraZeroAlloc.OnReuse();
                 return buffer;
+            }
 
             return CreateScratchInts(size, pool);
         }
@@ -366,6 +365,7 @@ namespace Tungsten
         {
             var buffer = new int[size];
             pool.ScratchInts = buffer;
+            Diagnostics.DiagGenTerraZeroAlloc.OnAllocate();
             return buffer;
         }
 
@@ -377,7 +377,10 @@ namespace Tungsten
             {
                 Array cached = pool.OctaveEntryBuckets[size];
                 if (cached != null)
+                {
+                    Diagnostics.DiagGenTerraZeroAlloc.OnReuse();
                     return cached;
+                }
 
                 return CreateAndCacheOctaveEntries(size, pool);
             }
@@ -390,12 +393,14 @@ namespace Tungsten
         {
             Array created = Array.CreateInstance(octaveEntryType, size);
             pool.OctaveEntryBuckets[size] = created;
+            Diagnostics.DiagGenTerraZeroAlloc.OnAllocate();
             return created;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static Array CreateUnpooledOctaveEntries(int size)
         {
+            Diagnostics.DiagGenTerraZeroAlloc.OnAllocate();
             return Array.CreateInstance(octaveEntryType, size);
         }
 
@@ -407,7 +412,10 @@ namespace Tungsten
             {
                 Array cached = pool.PastEvalBuckets[size];
                 if (cached != null)
+                {
+                    Diagnostics.DiagGenTerraZeroAlloc.OnReuse();
                     return cached;
+                }
 
                 return CreateAndCachePastEvaluations(size, pool);
             }
@@ -420,137 +428,15 @@ namespace Tungsten
         {
             Array created = Array.CreateInstance(pastEvalType, size);
             pool.PastEvalBuckets[size] = created;
+            Diagnostics.DiagGenTerraZeroAlloc.OnAllocate();
             return created;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static Array CreateUnpooledPastEvaluations(int size)
         {
+            Diagnostics.DiagGenTerraZeroAlloc.OnAllocate();
             return Array.CreateInstance(pastEvalType, size);
-        }
-
-        // --- On-demand A/B diagnostic instrumentation for GenTerra.generate() ---
-        // Attached only while DiagGenTerraZeroAlloc is explicitly enabled so normal gameplay
-        // keeps GenTerra.generate() completely unpatched (no per-chunk boxing or PGO loss).
-
-        internal static void AttachDiagnosticPatch()
-        {
-            lock (diagPatchLock)
-            {
-                if (diagnosticPatchAttached || !circuitActive || activeHarmony == null || generateMethod == null)
-                    return;
-
-                try
-                {
-                    activeHarmony.Patch(generateMethod,
-                        prefix: new HarmonyMethod(typeof(GenTerraZeroAllocOptimizer), nameof(Generate_Prefix)),
-                        postfix: new HarmonyMethod(typeof(GenTerraZeroAllocOptimizer), nameof(Generate_Postfix)));
-                    diagnosticPatchAttached = true;
-                }
-                catch (Exception ex)
-                {
-                    staticApi?.Logger?.Warning($"[Tungsten] [GenTerraZeroAlloc] Failed to attach diagnostic patch: {ex.Message}");
-                }
-            }
-        }
-
-        internal static void DetachDiagnosticPatch()
-        {
-            lock (diagPatchLock)
-            {
-                if (!diagnosticPatchAttached)
-                    return;
-
-                try
-                {
-                    if (activeHarmony != null && generateMethod != null)
-                    {
-                        activeHarmony.Unpatch(generateMethod, HarmonyPatchType.Prefix, activeHarmony.Id);
-                        activeHarmony.Unpatch(generateMethod, HarmonyPatchType.Postfix, activeHarmony.Id);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    staticApi?.Logger?.Warning($"[Tungsten] [GenTerraZeroAlloc] Failed to detach diagnostic patch: {ex.Message}");
-                }
-                finally
-                {
-                    diagnosticPatchAttached = false;
-                    Diagnostics.DiagGenTerraZeroAlloc.s_usePoolThisPass = true;
-                }
-            }
-        }
-
-        [ThreadStatic] private static long generateStartTicks;
-        [ThreadStatic] private static long generateStartAlloc;
-        [ThreadStatic] private static bool inBenchmarkRerun;
-        [ThreadStatic] private static bool runAFirst;
-        [ThreadStatic] private static bool prefixRan;
-        private static long orderSequence;
-
-        private static void Generate_Prefix()
-        {
-            if (!circuitActive || !Diagnostics.DiagGenTerraZeroAlloc.enabled || inBenchmarkRerun)
-            {
-                prefixRan = false;
-                return;
-            }
-            prefixRan = true;
-            long sequence = Interlocked.Increment(ref orderSequence);
-            runAFirst = (sequence & 1) == 0;
-            Diagnostics.DiagGenTerraZeroAlloc.s_usePoolThisPass = runAFirst;
-            generateStartTicks = Stopwatch.GetTimestamp();
-            generateStartAlloc = GC.GetAllocatedBytesForCurrentThread();
-        }
-
-        private static void Generate_Postfix(
-            object __instance,
-            IServerChunk[] chunks,
-            int chunkX,
-            int chunkZ,
-            bool requiresChunkBorderSmoothing)
-        {
-            if (!prefixRan || inBenchmarkRerun)
-                return;
-
-            prefixRan = false;
-
-            long ticks1 = Stopwatch.GetTimestamp() - generateStartTicks;
-            long alloc1 = GC.GetAllocatedBytesForCurrentThread() - generateStartAlloc;
-
-            Diagnostics.DiagGenTerraZeroAlloc.s_usePoolThisPass = !runAFirst;
-            inBenchmarkRerun = true;
-
-            long start2 = Stopwatch.GetTimestamp();
-            long allocStart2 = GC.GetAllocatedBytesForCurrentThread();
-            bool secondPassSucceeded = false;
-            try
-            {
-                generateMethod?.Invoke(__instance, new object[] { chunks, chunkX, chunkZ, requiresChunkBorderSmoothing });
-                secondPassSucceeded = true;
-            }
-            catch (Exception ex)
-            {
-                staticApi?.Logger?.Warning($"[Tungsten] [GenTerraZeroAlloc] Diagnostic second pass failed: {ex.Message}");
-            }
-            finally
-            {
-                inBenchmarkRerun = false;
-                Diagnostics.DiagGenTerraZeroAlloc.s_usePoolThisPass = true;
-            }
-
-            if (!secondPassSucceeded)
-                return;
-
-            long ticks2 = Stopwatch.GetTimestamp() - start2;
-            long alloc2 = GC.GetAllocatedBytesForCurrentThread() - allocStart2;
-
-            long ticksA = runAFirst ? ticks1 : ticks2;
-            long ticksB = runAFirst ? ticks2 : ticks1;
-            long allocA = runAFirst ? alloc1 : alloc2;
-            long allocB = runAFirst ? alloc2 : alloc1;
-
-            Diagnostics.DiagGenTerraZeroAlloc.RecordPairedResult(ticksA, ticksB, allocA, allocB);
         }
 
         private static void Disable(string reason)
