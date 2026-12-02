@@ -208,13 +208,13 @@ namespace Tungsten
                 new[] { "65fa9ed086a2ebb44917a40f6af353ad6eb43ee7d956da083931bb51c8758ada" }
             ),
             new SignatureRule(
-                "BulkEntityAttributesPacketOptimization.GetBulkEntityAttributesPacket",
+                "BulkEntityAttributesPacketOptimization.SendAttributesViaTCP",
                 nameof(TungstenConfig.EnableBulkEntityAttributesPacketOptimization),
                 "BulkEntityAttributesPacketOptimization",
-                "Vintagestory.Server.ServerPackets",
-                "GetBulkEntityAttributesPacket",
-                new[] { "Packet_EntityAttributes", "Packet_EntityAttributeUpdate" },
-                new[] { "c36a54d88f3c51168470b92fcf613408b9b1d5243fb870e42a2c5b8ffcd68e29" }
+                "Vintagestory.Server.PhysicsManager",
+                "SendAttributesViaTCP",
+                new[] { "ConnectedClient" },
+                new[] { "f02b12260a1a76024c2f7572907802c71045941b0a95c4eff765450d53635f2f" }
             ),
             new SignatureRule(
                 "GenTerraZeroAllocOptimization.ColumnNoise_ctor",
