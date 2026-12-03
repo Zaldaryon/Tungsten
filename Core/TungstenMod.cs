@@ -246,7 +246,8 @@ namespace Tungsten
             {
                 try
                 {
-                    ServerMainLinqOptimizer.Initialize(api, harmony);                }
+                    ServerMainLinqOptimizer.Initialize(api, harmony);
+                }
                 catch (Exception ex)
                 {
                     Api.Logger.Error("[Tungsten] [ServerMainLinqOptimization] " + ex.Message);
