@@ -30,7 +30,7 @@ namespace Tungsten.Diagnostics
 
             DiagLog.Header(api, caller, ShortName);
             DiagLog.Line(api, caller, $"broadcastsIntercepted={broadcasts} closuresAvoided={closures}");
-            DiagLog.Line(api, caller, $"rate={broadcasts / Math.Max(elapsed, 1):F1}/s over {elapsed:F0}s | GC saved ~{closures * 64 / 1024.0 / 1024.0:F3} MB");
+            DiagLog.Line(api, caller, $"rate={broadcasts / Math.Max(elapsed, 1):F1}/s over {elapsed:F0}s");
             DiagLog.Footer(api, caller);
         }
     }

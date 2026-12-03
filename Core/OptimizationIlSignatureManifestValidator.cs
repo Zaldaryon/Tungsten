@@ -145,15 +145,6 @@ namespace Tungsten
                 new[] { "6d30f4e7eb1a4744f538952c17b0c3c441af133104d9751adf2a269807e62b7e" }
             ),
             new SignatureRule(
-                "ServerMainLinqOptimization.get_AllPlayers",
-                nameof(TungstenConfig.EnableServerMainLinqOptimization),
-                "ServerMainLinqOptimization",
-                "Vintagestory.Server.ServerMain",
-                "get_AllPlayers",
-                Array.Empty<string>(),
-                new[] { "aa73872572429fc6bcc4704f334bedcfe8ed887b04031423756725da7a09e8bd" }
-            ),
-            new SignatureRule(
                 "PlaceholderOptimization.FillPlaceHolder",
                 nameof(TungstenConfig.EnablePlaceholderOptimization),
                 "PlaceholderOptimization",
