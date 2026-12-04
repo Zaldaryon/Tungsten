@@ -11,26 +11,99 @@ namespace Tungsten.Diagnostics
         public static volatile bool enabled;
         public bool Enabled => enabled;
 
+        static readonly object sync = new();
         static long broadcastsIntercepted;
-        static long closuresAvoided;
+        static long sendPacketCalls;
+        static long legacyClosuresAvoided;
         static long startTick;
+        static int generation;
 
-        public void Enable() { startTick = Environment.TickCount64; enabled = true; }
-        public void Disable() { enabled = false; }
-        public void Reset() { Interlocked.Exchange(ref broadcastsIntercepted, 0); Interlocked.Exchange(ref closuresAvoided, 0); startTick = Environment.TickCount64; }
+        public void Enable()
+        {
+            lock (sync)
+            {
+                if (enabled) return;
+                generation++;
+                startTick = Environment.TickCount64;
+                enabled = true;
+            }
+        }
 
-        public static void OnIntercept() { if (enabled) Interlocked.Increment(ref broadcastsIntercepted); }
-        public static void OnClosuresAvoided(int count) { if (enabled) Interlocked.Add(ref closuresAvoided, count); }
+        public void Disable()
+        {
+            lock (sync)
+            {
+                generation++;
+                enabled = false;
+            }
+        }
+
+        public void Reset()
+        {
+            lock (sync)
+            {
+                generation++;
+                broadcastsIntercepted = 0;
+                sendPacketCalls = 0;
+                legacyClosuresAvoided = 0;
+                startTick = Environment.TickCount64;
+            }
+        }
+
+        public static void OnIntercept() { OnInterceptAndCapture(out _); }
+
+        internal static bool OnInterceptAndCapture(out int capturedGeneration)
+        {
+            capturedGeneration = 0;
+            if (!enabled) return false;
+            lock (sync)
+            {
+                if (!enabled) return false;
+                capturedGeneration = generation;
+                broadcastsIntercepted++;
+                return true;
+            }
+        }
+
+        internal static bool RecordSendPacketCalls(int count, int capturedGeneration)
+        {
+            if (!enabled) return false;
+            lock (sync)
+            {
+                if (!enabled || generation != capturedGeneration)
+                    return false;
+
+                sendPacketCalls += count;
+                return true;
+            }
+        }
+
+        public static void OnClosuresAvoided(int count)
+        {
+            if (!enabled) return;
+            lock (sync)
+            {
+                if (enabled) legacyClosuresAvoided += count;
+            }
+        }
 
         public void Dump(ICoreServerAPI api, IServerPlayer caller)
         {
-            var broadcasts = Interlocked.Read(ref broadcastsIntercepted);
-            var closures = Interlocked.Read(ref closuresAvoided);
-            var elapsed = (Environment.TickCount64 - startTick) / 1000.0;
+            long broadcasts;
+            long sendCalls;
+            long legacyClosures;
+            double elapsed;
+            lock (sync)
+            {
+                broadcasts = broadcastsIntercepted;
+                sendCalls = sendPacketCalls;
+                legacyClosures = legacyClosuresAvoided;
+                elapsed = (Environment.TickCount64 - startTick) / 1000.0;
+            }
 
             DiagLog.Header(api, caller, ShortName);
-            DiagLog.Line(api, caller, $"broadcastsIntercepted={broadcasts} closuresAvoided={closures}");
-            DiagLog.Line(api, caller, $"rate={broadcasts / Math.Max(elapsed, 1):F1}/s over {elapsed:F0}s");
+            DiagLog.Line(api, caller, $"broadcastsIntercepted={broadcasts} sendPacketCalls={sendCalls} legacyClosuresAvoided={legacyClosures}");
+            DiagLog.Line(api, caller, $"rate={broadcasts / Math.Max(elapsed, 1):F1}/s over {elapsed:F0}s | sendPacketCalls={sendCalls / Math.Max(elapsed, 1):F1}/s");
             DiagLog.Footer(api, caller);
         }
     }
