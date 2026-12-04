@@ -737,6 +737,9 @@ namespace Tungsten
                 itemStackToBytesMethod == null || treeToBytesMethod == null ||
                 Array.Exists(bypassedAttributeToBytesMethods, m => m == null))
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBlockEntityPacketOptimization), "getBlockEntityData", false, "required serializer or inventory method not found");
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBlockEntityPacketOptimization), "BlockEntityToPacket", false, "required serializer or inventory method not found");
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBlockEntityPacketOptimization), "SlotsToTreeAttributes", false, "required serializer or inventory method not found");
                 OptimizationRuntimeCircuitBreaker.Disable(
                     OptimizationKey,
                     "Required ServerPackets/ServerSystemBlockSimulation/InventoryBase/TreeAttribute methods not found");
@@ -752,6 +755,9 @@ namespace Tungsten
             {
                 treeAttributesField = null;
                 dictContentsField = null;
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBlockEntityPacketOptimization), "getBlockEntityData", false, "attribute field binding failed");
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBlockEntityPacketOptimization), "BlockEntityToPacket", false, "attribute field binding failed");
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBlockEntityPacketOptimization), "SlotsToTreeAttributes", false, "attribute field binding failed");
                 OptimizationRuntimeCircuitBreaker.Disable(
                     OptimizationKey,
                     $"Could not bind TreeAttribute/ConcurrentSmallDictionary fields: {ex.GetType().Name} {ex.Message}");
@@ -777,8 +783,10 @@ namespace Tungsten
                 {
                     RollbackPatches(harmony, appliedPatches);
                     active = false;
+                    OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBlockEntityPacketOptimization), "getBlockEntityData", false, "required serializer IL pattern did not match");
                     return;
                 }
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBlockEntityPacketOptimization), "getBlockEntityData", true);
 
                 harmony.Patch(
                     blockEntityToPacket,
@@ -786,10 +794,12 @@ namespace Tungsten
                 if (blockEntityToPacketMatched)
                 {
                     appliedPatches.Add((blockEntityToPacket, HarmonyPatchType.Transpiler));
+                    OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBlockEntityPacketOptimization), "BlockEntityToPacket", true);
                 }
                 else
                 {
                     harmony.Unpatch(blockEntityToPacket, HarmonyPatchType.Transpiler, harmony.Id);
+                    OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBlockEntityPacketOptimization), "BlockEntityToPacket", false, "serializer IL pattern did not match");
                     api?.Logger.Warning("[Tungsten] [BlockEntityPacket] Unexpected IL pattern in ServerSystemBlockSimulation.BlockEntityToPacket; leaving vanilla dirty BE path");
                 }
 
@@ -799,6 +809,7 @@ namespace Tungsten
                     transpiler: new HarmonyMethod(typeof(BlockEntityPacketOptimizer), nameof(SlotsToTreeAttributes_PatchObserver_Transpiler)));
                 appliedPatches.Add((slotsToTreeAttributes, HarmonyPatchType.Prefix));
                 appliedPatches.Add((slotsToTreeAttributes, HarmonyPatchType.Transpiler));
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBlockEntityPacketOptimization), "SlotsToTreeAttributes", true);
                 slotsHasForeignPatch = HasForeignHarmonyPatches(slotsToTreeMethod);
 
                 if (inWorldContainerToTree != null)
@@ -809,11 +820,13 @@ namespace Tungsten
                     if (inWorldContainerMatched)
                     {
                         appliedPatches.Add((inWorldContainerToTree, HarmonyPatchType.Transpiler));
+                        OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBlockEntityPacketOptimization), "InWorldContainer.ToTreeAttributes", true);
                         inWorldContainerHasForeignPatch = HasForeignHarmonyPatches(inWorldContainerToTreeMethod);
                     }
                     else
                     {
                         harmony.Unpatch(inWorldContainerToTree, HarmonyPatchType.Transpiler, harmony.Id);
+                        OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBlockEntityPacketOptimization), "InWorldContainer.ToTreeAttributes", false, "container subtree IL pattern did not match");
                         api?.Logger.Warning("[Tungsten] [BlockEntityPacket] Unexpected IL pattern in InWorldContainer.ToTreeAttributes; leaving vanilla container subtree path");
                     }
                 }
@@ -826,6 +839,9 @@ namespace Tungsten
                 active = false;
                 mainThreadPool = null;
                 RollbackPatches(harmony, appliedPatches);
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBlockEntityPacketOptimization), "getBlockEntityData", false, "patch registration failed and was rolled back");
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBlockEntityPacketOptimization), "BlockEntityToPacket", false, "patch registration failed and was rolled back");
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBlockEntityPacketOptimization), "SlotsToTreeAttributes", false, "patch registration failed and was rolled back");
                 OptimizationRuntimeCircuitBreaker.Disable(
                     OptimizationKey,
                     $"Patch registration failed: {ex.GetType().Name} {ex.Message}");

@@ -118,6 +118,7 @@ namespace Tungsten
             if (terrainNoiseField == null || initWorldGenMethod == null || columnNoiseCtor == null ||
                 octaveEntryType == null || pastEvalType == null)
             {
+                OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableGenTerraZeroAllocOptimization), "GenTerra or ColumnNoise reflection targets not found");
                 Disable("GenTerra or ColumnNoise reflection targets not found");
                 return;
             }
@@ -142,9 +143,13 @@ namespace Tungsten
                 {
                     harmony.Unpatch(initWorldGenMethod, HarmonyPatchType.Postfix, harmony.Id);
                     genTerraTerrainNoise = null;
+                    OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableGenTerraZeroAllocOptimization), "initWorldGen", false, "ColumnNoise transpiler did not apply");
+                    OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableGenTerraZeroAllocOptimization), "ColumnNoise..ctor", false, "expected four scoped array-pool replacements");
                     return;
                 }
 
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableGenTerraZeroAllocOptimization), "initWorldGen", true);
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableGenTerraZeroAllocOptimization), "ColumnNoise..ctor", true);
                 staticApi?.Logger?.Notification("[Tungsten] [GenTerraZeroAlloc] Patches applied: scoped ColumnNoise pooling for GenTerra");
             }
             catch (Exception ex)
@@ -158,6 +163,8 @@ namespace Tungsten
                     // Best-effort rollback
                 }
                 genTerraTerrainNoise = null;
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableGenTerraZeroAllocOptimization), "initWorldGen", false, ex.Message);
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableGenTerraZeroAllocOptimization), "ColumnNoise..ctor", false, ex.Message);
                 Disable($"Patch registration failed: {ex.GetType().Name} {ex.Message}");
             }
         }
@@ -186,6 +193,7 @@ namespace Tungsten
             var codes = new List<CodeInstruction>(instructions);
             if (codes.Count == 0)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableGenTerraZeroAllocOptimization), "ColumnNoise..ctor", false, "constructor has empty IL");
                 Disable("ColumnNoise .ctor has empty IL");
                 return instructions;
             }
@@ -279,12 +287,14 @@ namespace Tungsten
 
             if (replacedDoubles != 1 || replacedInts != 1 || replacedOctaves != 1 || replacedPastEvals != 1)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableGenTerraZeroAllocOptimization), "ColumnNoise..ctor", false, $"anchor mismatch (double={replacedDoubles}, int={replacedInts}, octave={replacedOctaves}, pastEval={replacedPastEvals})");
                 Disable(
                     $"ColumnNoise .ctor anchor mismatch (double={replacedDoubles}, int={replacedInts}, octave={replacedOctaves}, pastEval={replacedPastEvals})");
                 return instructions;
             }
 
             columnNoiseTranspilerSucceeded = true;
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableGenTerraZeroAllocOptimization), "ColumnNoise..ctor", true);
             staticApi?.Logger?.Debug("[Tungsten] [GenTerraZeroAlloc] ColumnNoise transpiler applied (4 scoped array pools).");
             return output;
         }

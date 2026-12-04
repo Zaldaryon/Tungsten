@@ -34,6 +34,9 @@ namespace Tungsten
         {
             if (EntityListReuseOptimizer.TickEntitiesPatched)
             {
+            OptimizationStartupStatus.MarkSkipped(
+                nameof(TungstenConfig.EnableEntitySimulationOptimization),
+                "TickEntities already patched by EntityListReuseOptimizer");
                 api.Logger.Notification("[Tungsten] [EntitySimulationOptimizer] Skipping TickEntities patch (covered by EntityListReuseOptimizer)");
                 return;
             }
@@ -41,6 +44,7 @@ namespace Tungsten
             var entitySimType = AccessTools.TypeByName("Vintagestory.Server.ServerSystemEntitySimulation");
             if (entitySimType == null)
             {
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableEntitySimulationOptimization), "TickEntities", false, "ServerSystemEntitySimulation type not found");
                 api.Logger.Warning("[Tungsten] [EntitySimulationOptimizer] Could not find ServerSystemEntitySimulation type");
                 return;
             }
@@ -49,9 +53,11 @@ namespace Tungsten
             if (tickEntitiesMethod != null)
             {
                 var transpiler = AccessTools.Method(typeof(EntitySimulationOptimizer), nameof(TickEntities_Transpiler));
-                harmony.Patch(tickEntitiesMethod, transpiler: new HarmonyMethod(transpiler));            }
+            harmony.Patch(tickEntitiesMethod, transpiler: new HarmonyMethod(transpiler));
+        }
             else
             {
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableEntitySimulationOptimization), "TickEntities", false, "target method not found");
                 api.Logger.Warning("[Tungsten] [EntitySimulationOptimizer] Could not find TickEntities method");
             }
         }
@@ -84,7 +90,13 @@ namespace Tungsten
                 }
             }
 
-            return replacements == 1 ? codes : instructions;
+            bool applied = replacements == 1;
+            OptimizationStartupStatus.RecordTarget(
+                nameof(TungstenConfig.EnableEntitySimulationOptimization),
+                "TickEntities",
+                applied,
+                applied ? null : "expected one List<T> allocation replacement");
+            return applied ? codes : instructions;
         }
 
         public static List<T> GetReusableDespawnList<T>()

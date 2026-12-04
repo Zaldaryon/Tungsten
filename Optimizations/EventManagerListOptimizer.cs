@@ -38,6 +38,8 @@ namespace Tungsten
             var eventManagerType = AccessTools.TypeByName("Vintagestory.Common.EventManager");
             if (eventManagerType == null)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableEventManagerListReuse), "TriggerGameTick", false, "EventManager type not found");
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableEventManagerListReuse), "TriggerGameTickDebug", false, "EventManager type not found");
                 TungstenMod.Instance?.Api?.Logger?.Warning("[Tungsten] EventManagerListOptimizer: Could not find EventManager type");
                 return;
             }
@@ -56,12 +58,16 @@ namespace Tungsten
 
             if (triggerGameTickMethod == null || triggerGameTickDebugMethod == null)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableEventManagerListReuse), "TriggerGameTick", false, "required EventManager method not found");
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableEventManagerListReuse), "TriggerGameTickDebug", false, "required EventManager method not found");
                 TungstenMod.Instance?.Api?.Logger?.Warning("[Tungsten] EventManagerListOptimizer: Required methods not found on EventManager");
                 return;
             }
 
             if (triggerGameTickMethod.ReturnType != typeof(void) || triggerGameTickDebugMethod.ReturnType != typeof(void))
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableEventManagerListReuse), "TriggerGameTick", false, "method signature changed");
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableEventManagerListReuse), "TriggerGameTickDebug", false, "method signature changed");
                 Disable("TriggerGameTick signature changed: expected void return type");
                 return;
             }
@@ -71,16 +77,21 @@ namespace Tungsten
             harmony.Patch(triggerGameTickDebugMethod, transpiler: new HarmonyMethod(transpilerMethod));
         }
 
-        public static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+        public static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase __originalMethod)
         {
+            string target = __originalMethod?.Name == "TriggerGameTickDebug" ? "TriggerGameTickDebug" : "TriggerGameTick";
             if (disabled)
+            {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableEventManagerListReuse), target, false, "optimizer was disabled during transpilation");
                 return instructions;
+            }
 
             var codes = new List<CodeInstruction>(instructions);
             var listBlockPosType = typeof(List<BlockPos>);
             var listConstructor = AccessTools.Constructor(listBlockPosType, new[] { typeof(IEnumerable<BlockPos>) });
             if (listConstructor == null)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableEventManagerListReuse), target, false, "List<BlockPos> constructor not found");
                 Disable("Could not find List<BlockPos> ctor(IEnumerable<BlockPos>)");
                 return instructions;
             }
@@ -97,6 +108,7 @@ namespace Tungsten
 
             if (candidateReplacements != 1)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableEventManagerListReuse), target, false, $"expected 1 List<BlockPos> constructor call, found {candidateReplacements}");
                 Disable($"Expected 1 List<BlockPos> constructor call, found {candidateReplacements}");
                 return instructions;
             }
@@ -118,6 +130,7 @@ namespace Tungsten
                 }
             }
 
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableEventManagerListReuse), target, true);
             return codes;
         }
 

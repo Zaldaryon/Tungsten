@@ -33,6 +33,7 @@ public static class PlaceholderOptimization
         var registryObjectType = AccessTools.TypeByName("Vintagestory.API.Common.RegistryObject");
         if (registryObjectType == null)
         {
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnablePlaceholderOptimization), "FillPlaceHolder", false, "RegistryObject type not found");
             api.Logger.Warning("[Tungsten] [PlaceholderOptimization] Could not find RegistryObject type");
             return;
         }
@@ -45,11 +46,13 @@ public static class PlaceholderOptimization
 
         if (method == null)
         {
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnablePlaceholderOptimization), "FillPlaceHolder", false, "FillPlaceHolder overload not found");
             api.Logger.Warning("[Tungsten] [PlaceholderOptimization] Could not find FillPlaceHolder overload");
             return;
         }
 
         harmony.Patch(method, prefix: new HarmonyMethod(typeof(PlaceholderOptimization), nameof(FillPlaceHolder_Prefix)));
+        OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnablePlaceholderOptimization), "FillPlaceHolder", true);
     }
 
     public static bool FillPlaceHolder_Prefix(string input, OrderedDictionary<string, string> searchReplace, ref string __result)

@@ -98,6 +98,37 @@ namespace Tungsten
                 ? OptimizationIlSignatureManifestValidator.ValidateAndApply(api, config)
                 : new OptimizationIlSignatureManifestValidator.ValidationResult();
 
+            OptimizationStartupStatus.Reset();
+            void ConfigureOptimizationStatus(bool enabled, string property, int targetCount, params string[] circuitKeys)
+            {
+                OptimizationStartupStatus.Configure(
+                    property,
+                    enabled,
+                    enabled && ilResult.IsDisabled(property),
+                    targetCount,
+                    circuitKeys);
+            }
+
+            ConfigureOptimizationStatus(config.EnableEntityListReuse, nameof(TungstenConfig.EnableEntityListReuse), 2, "ThreadLocalCollectionReuseCore");
+            ConfigureOptimizationStatus(config.EnableBlockListReuse, nameof(TungstenConfig.EnableBlockListReuse), 1, "ThreadLocalCollectionReuseCore");
+            ConfigureOptimizationStatus(config.EnableEventManagerListReuse, nameof(TungstenConfig.EnableEventManagerListReuse), 2, "EventManagerListOptimization", "ThreadLocalCollectionReuseCore");
+            ConfigureOptimizationStatus(config.EnableChunkLoadingOptimization, nameof(TungstenConfig.EnableChunkLoadingOptimization), 2, "ThreadLocalCollectionReuseCore", "ReusableCollectionPoolConcurrentOptimization");
+            ConfigureOptimizationStatus(config.EnableEntitySimulationOptimization, nameof(TungstenConfig.EnableEntitySimulationOptimization), 1, "ThreadLocalCollectionReuseCore");
+            ConfigureOptimizationStatus(config.EnableSendPlayerEntityDeathsOptimization, nameof(TungstenConfig.EnableSendPlayerEntityDeathsOptimization), 1, "SendPlayerEntityDeathsOptimization", "ReusableCollectionPoolConcurrentOptimization");
+            ConfigureOptimizationStatus(config.EnablePhysicsManagerMethodListOptimization, nameof(TungstenConfig.EnablePhysicsManagerMethodListOptimization), 2, "ReusableCollectionPoolConcurrentOptimization");
+            ConfigureOptimizationStatus(config.EnableServerMainLinqOptimization, nameof(TungstenConfig.EnableServerMainLinqOptimization), 1, "ServerMainLinqOptimization");
+            ConfigureOptimizationStatus(config.EnablePlaceholderOptimization, nameof(TungstenConfig.EnablePlaceholderOptimization), 1, "PlaceholderOptimization");
+            ConfigureOptimizationStatus(config.EnableEntityDespawnPacketOptimization, nameof(TungstenConfig.EnableEntityDespawnPacketOptimization), 1, "EntityDespawnPacketOptimization");
+            ConfigureOptimizationStatus(config.EnableRecipeBaseLinqOptimization, nameof(TungstenConfig.EnableRecipeBaseLinqOptimization), 2, "RecipeBaseLinqOptimization");
+            ConfigureOptimizationStatus(config.EnableBroadcastLinqOptimization, nameof(TungstenConfig.EnableBroadcastLinqOptimization), 2, "BroadcastLinqOptimization");
+            ConfigureOptimizationStatus(config.EnableBulkEntityAttributesPacketOptimization, nameof(TungstenConfig.EnableBulkEntityAttributesPacketOptimization), 1, "BulkEntityAttributesPacketOptimization");
+            ConfigureOptimizationStatus(config.EnableClassRegistryFrozenOptimization, nameof(TungstenConfig.EnableClassRegistryFrozenOptimization), 1, "ClassRegistryFrozenOptimization");
+            ConfigureOptimizationStatus(config.EnableGenTerraZeroAllocOptimization, nameof(TungstenConfig.EnableGenTerraZeroAllocOptimization), 2, "GenTerraZeroAllocOptimization");
+            ConfigureOptimizationStatus(config.EnableGenTerraBitArrayOptimization, nameof(TungstenConfig.EnableGenTerraBitArrayOptimization), 2);
+            ConfigureOptimizationStatus(config.EnableDbPruneOptimization, nameof(TungstenConfig.EnableDbPruneOptimization), 1, "DbPruneOptimization");
+            ConfigureOptimizationStatus(config.EnableServerAssetsPacketCacheOptimization, nameof(TungstenConfig.EnableServerAssetsPacketCacheOptimization), 1, "ServerAssetsPacketCacheOptimization");
+            ConfigureOptimizationStatus(config.EnableBlockEntityPacketOptimization, nameof(TungstenConfig.EnableBlockEntityPacketOptimization), 3, "BlockEntityPacketOptimization");
+
             benchmarkHarness = new TungstenBenchmarkHarness(api, () => config, OnBenchmarkHarnessFailure);
             if (config.EnableBenchmarkHarness)
             {
@@ -152,6 +183,7 @@ namespace Tungsten
                 {
                     EntityListOptimizer?.CleanupOnFailure();
                     EntityListOptimizer = null;
+                    OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableEntityListReuse), ex.Message);
                     Api.Logger.Error("[Tungsten] [EntityListReuse] " + ex.Message);
                 }
             }
@@ -166,6 +198,7 @@ namespace Tungsten
                 {
                     BlockListOptimizer?.CleanupOnFailure();
                     BlockListOptimizer = null;
+                    OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableBlockListReuse), ex.Message);
                     Api.Logger.Error("[Tungsten] [BlockListReuse] " + ex.Message);
                 }
             }
@@ -178,6 +211,7 @@ namespace Tungsten
                 catch (Exception ex)
                 {
                     EventManagerListOptimizer.CleanupOnFailure();
+                    OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableEventManagerListReuse), ex.Message);
                     Api.Logger.Error("[Tungsten] [EventManagerListReuse] " + ex.Message);
                 }
             }
@@ -192,6 +226,7 @@ namespace Tungsten
                 catch (Exception ex)
                 {
                     chunkLoadingOptimizer?.CleanupOnFailure();
+                    OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableChunkLoadingOptimization), ex.Message);
                     Api.Logger.Error("[Tungsten] [ChunkLoadingOptimization] " + ex.Message);
                 }
             }
@@ -200,6 +235,9 @@ namespace Tungsten
             {
                 if (EntityListReuseOptimizer.TickEntitiesPatched)
                 {
+                    OptimizationStartupStatus.MarkSkipped(
+                        nameof(TungstenConfig.EnableEntitySimulationOptimization),
+                        "TickEntities already patched by EntityListReuseOptimizer");
                     Api.Logger.Notification("[Tungsten] [EntitySimulationOptimization] Skipped - TickEntities already patched by EntityListReuseOptimizer");
                 }
                 else
@@ -212,6 +250,7 @@ namespace Tungsten
                     catch (Exception ex)
                     {
                         entitySimulationOptimizer?.CleanupOnFailure();
+                        OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableEntitySimulationOptimization), ex.Message);
                         Api.Logger.Error("[Tungsten] [EntitySimulationOptimization] " + ex.Message);
                     }
                 }
@@ -227,6 +266,7 @@ namespace Tungsten
                 catch (Exception ex)
                 {
                     sendPlayerEntityDeathsOptimizer?.CleanupOnFailure();
+                    OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableSendPlayerEntityDeathsOptimization), ex.Message);
                     Api.Logger.Error("[Tungsten] [SendPlayerEntityDeathsOptimization] " + ex.Message);
                 }
             }
@@ -238,6 +278,7 @@ namespace Tungsten
                     PhysicsManagerMethodListOptimizer.Initialize(api, harmony);                }
                 catch (Exception ex)
                 {
+                    OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnablePhysicsManagerMethodListOptimization), ex.Message);
                     Api.Logger.Error("[Tungsten] [PhysicsManagerMethodListOptimization] " + ex.Message);
                 }
             }
@@ -250,6 +291,7 @@ namespace Tungsten
                 }
                 catch (Exception ex)
                 {
+                    OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableServerMainLinqOptimization), ex.Message);
                     Api.Logger.Error("[Tungsten] [ServerMainLinqOptimization] " + ex.Message);
                 }
             }
@@ -262,6 +304,7 @@ namespace Tungsten
                 }
                 catch (Exception ex)
                 {
+                    OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnablePlaceholderOptimization), ex.Message);
                     Api.Logger.Error("[Tungsten] [PlaceholderOptimization] " + ex.Message);
                 }
             }
@@ -274,6 +317,7 @@ namespace Tungsten
                 }
                 catch (Exception ex)
                 {
+                    OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableEntityDespawnPacketOptimization), ex.Message);
                     Api.Logger.Error("[Tungsten] [EntityDespawnPacketOptimization] " + ex.Message);
                 }
             }
@@ -286,6 +330,7 @@ namespace Tungsten
                 }
                 catch (Exception ex)
                 {
+                    OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableRecipeBaseLinqOptimization), ex.Message);
                     Api.Logger.Error("[Tungsten] [RecipeBaseLinqOptimization] " + ex.Message);
                 }
             }
@@ -299,6 +344,7 @@ namespace Tungsten
                 }
                 catch (Exception ex)
                 {
+                    OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableBroadcastLinqOptimization), ex.Message);
                     Api.Logger.Error("[Tungsten] [BroadcastLinqOptimization] " + ex.Message);
                 }
             }
@@ -311,6 +357,7 @@ namespace Tungsten
                 }
                 catch (Exception ex)
                 {
+                    OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableBulkEntityAttributesPacketOptimization), ex.Message);
                     Api.Logger.Error("[Tungsten] [BulkEntityAttributesPacketOptimization] " + ex.Message);
                 }
             }
@@ -323,6 +370,7 @@ namespace Tungsten
                 }
                 catch (Exception ex)
                 {
+                    OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableClassRegistryFrozenOptimization), ex.Message);
                     Api.Logger.Error("[Tungsten] [ClassRegistryFrozenOptimization] " + ex.Message);
                 }
             }
@@ -336,6 +384,7 @@ namespace Tungsten
                 }
                 catch (Exception ex)
                 {
+                    OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableGenTerraZeroAllocOptimization), ex.Message);
                     Api.Logger.Error("[Tungsten] [GenTerraZeroAlloc] " + ex.Message);
                 }
             }
@@ -349,6 +398,7 @@ namespace Tungsten
                 }
                 catch (Exception ex)
                 {
+                    OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableGenTerraBitArrayOptimization), ex.Message);
                     Api.Logger.Error("[Tungsten] [GenTerraBitArray] " + ex.Message);
                 }
             }
@@ -361,6 +411,7 @@ namespace Tungsten
                 }
                 catch (Exception ex)
                 {
+                    OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableDbPruneOptimization), ex.Message);
                     Api.Logger.Error("[Tungsten] [DbPrune] " + ex.Message);
                 }
             }
@@ -373,6 +424,7 @@ namespace Tungsten
                 }
                 catch (Exception ex)
                 {
+                    OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableServerAssetsPacketCacheOptimization), ex.Message);
                     Api.Logger.Error("[Tungsten] [ServerAssetsPacketCache] " + ex.Message);
                 }
             }
@@ -385,6 +437,7 @@ namespace Tungsten
                 }
                 catch (Exception ex)
                 {
+                    OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableBlockEntityPacketOptimization), ex.Message);
                     Api.Logger.Error("[Tungsten] [BlockEntityPacket] " + ex.Message);
                 }
             }
@@ -557,42 +610,8 @@ namespace Tungsten
                     .HandleWith(args => tungstenCommand.Execute(args))
                 .EndSubCommand()
                 .HandleWith(args => tungstenCommand.Execute(args));
-            int enabled = 0;
-            var disabled = new List<string>();
-
-            void CountOptimization(bool configFlag, string configProperty, string label)
-            {
-                if (!configFlag)
-                    disabled.Add(label);
-                else if (ilResult.IsDisabled(configProperty))
-                    disabled.Add(label + " (IL mismatch)");
-                else
-                    enabled++;
-            }
-
-            CountOptimization(config.EnableEntityListReuse, nameof(TungstenConfig.EnableEntityListReuse), "EntityListReuse");
-            CountOptimization(config.EnableBlockListReuse, nameof(TungstenConfig.EnableBlockListReuse), "BlockListReuse");
-            CountOptimization(config.EnableEventManagerListReuse, nameof(TungstenConfig.EnableEventManagerListReuse), "EventManagerListReuse");
-            CountOptimization(config.EnableChunkLoadingOptimization, nameof(TungstenConfig.EnableChunkLoadingOptimization), "ChunkLoadingOptimization");
-            CountOptimization(config.EnableEntitySimulationOptimization, nameof(TungstenConfig.EnableEntitySimulationOptimization), "EntitySimulationOptimization");
-            CountOptimization(config.EnableSendPlayerEntityDeathsOptimization, nameof(TungstenConfig.EnableSendPlayerEntityDeathsOptimization), "SendPlayerEntityDeathsOptimization");
-            CountOptimization(config.EnablePhysicsManagerMethodListOptimization, nameof(TungstenConfig.EnablePhysicsManagerMethodListOptimization), "PhysicsManagerMethodListOptimization");
-            CountOptimization(config.EnableServerMainLinqOptimization, nameof(TungstenConfig.EnableServerMainLinqOptimization), "ServerMainLinqOptimization");
-            CountOptimization(config.EnablePlaceholderOptimization, nameof(TungstenConfig.EnablePlaceholderOptimization), "PlaceholderOptimization");
-            CountOptimization(config.EnableEntityDespawnPacketOptimization, nameof(TungstenConfig.EnableEntityDespawnPacketOptimization), "EntityDespawnPacketOptimization");
-            CountOptimization(config.EnableRecipeBaseLinqOptimization, nameof(TungstenConfig.EnableRecipeBaseLinqOptimization), "RecipeBaseLinqOptimization");
-            CountOptimization(config.EnableBroadcastLinqOptimization, nameof(TungstenConfig.EnableBroadcastLinqOptimization), "BroadcastLinqOptimization");
-            CountOptimization(config.EnableBulkEntityAttributesPacketOptimization, nameof(TungstenConfig.EnableBulkEntityAttributesPacketOptimization), "BulkEntityAttributesPacketOptimization");
-            CountOptimization(config.EnableClassRegistryFrozenOptimization, nameof(TungstenConfig.EnableClassRegistryFrozenOptimization), "ClassRegistryFrozenOptimization");
-            CountOptimization(config.EnableGenTerraZeroAllocOptimization, nameof(TungstenConfig.EnableGenTerraZeroAllocOptimization), "GenTerraZeroAllocOptimization");
-            CountOptimization(config.EnableGenTerraBitArrayOptimization, nameof(TungstenConfig.EnableGenTerraBitArrayOptimization), "GenTerraBitArrayOptimization");
-            CountOptimization(config.EnableDbPruneOptimization, nameof(TungstenConfig.EnableDbPruneOptimization), "DbPruneOptimization");
-            CountOptimization(config.EnableServerAssetsPacketCacheOptimization, nameof(TungstenConfig.EnableServerAssetsPacketCacheOptimization), "ServerAssetsPacketCacheOptimization");
-            CountOptimization(config.EnableBlockEntityPacketOptimization, nameof(TungstenConfig.EnableBlockEntityPacketOptimization), "BlockEntityPacketOptimization");
-
-            string msg = $"[Tungsten] Initialized ({enabled}/19 optimizations enabled)";
-            if (disabled.Count > 0) msg += $" - Disabled: {string.Join(", ", disabled)}";
-            Api.Logger.Notification(msg);
+            OptimizationStartupStatus.CompleteStartup();
+            Api.Logger.Notification("[Tungsten] " + OptimizationStartupStatus.BuildSummary());
         }
 
         public override void Dispose()

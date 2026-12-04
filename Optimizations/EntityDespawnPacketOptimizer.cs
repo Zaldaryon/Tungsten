@@ -26,11 +26,13 @@ namespace Tungsten
             var method = AccessTools.Method(typeof(ServerPackets), "GetEntityDespawnPacket");
             if (method == null)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableEntityDespawnPacketOptimization), "GetEntityDespawnPacket", false, "target method not found");
                 api.Logger.Warning("[Tungsten] [EntityDespawnPacketOptimization] Could not find GetEntityDespawnPacket method");
                 return;
             }
 
             harmony.Patch(method, prefix: new HarmonyMethod(typeof(EntityDespawnPacketOptimizer), nameof(GetEntityDespawnPacket_Prefix)));
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableEntityDespawnPacketOptimization), "GetEntityDespawnPacket", true);
         }
 
         public static bool GetEntityDespawnPacket_Prefix(List<EntityDespawn> despawns, ref Packet_Server __result)

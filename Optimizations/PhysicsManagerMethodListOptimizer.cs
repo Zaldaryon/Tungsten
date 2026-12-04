@@ -25,6 +25,8 @@ public static class PhysicsManagerMethodListOptimizer
         var physicsManagerType = AccessTools.TypeByName("Vintagestory.Server.PhysicsManager");
         if (physicsManagerType == null)
         {
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnablePhysicsManagerMethodListOptimization), "SendPositionsAndAnimations", false, "PhysicsManager type not found");
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnablePhysicsManagerMethodListOptimization), "SendTrackedEntitiesStateChanges", false, "PhysicsManager type not found");
             api.Logger.Warning("[Tungsten] PhysicsManagerMethodListOptimizer: Could not find PhysicsManager");
             return;
         }
@@ -34,14 +36,24 @@ public static class PhysicsManagerMethodListOptimizer
         if (sendPositionsMethod != null)
         {
             harmony.Patch(sendPositionsMethod,
-                transpiler: new HarmonyMethod(typeof(PhysicsManagerMethodListOptimizer), nameof(SendPositionsAndAnimations_Transpiler)));        }
+                transpiler: new HarmonyMethod(typeof(PhysicsManagerMethodListOptimizer), nameof(SendPositionsAndAnimations_Transpiler)));
+        }
+        else
+        {
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnablePhysicsManagerMethodListOptimization), "SendPositionsAndAnimations", false, "target method not found");
+        }
 
         // Patch SendTrackedEntitiesStateChanges (1 list allocation)
         var sendTrackedMethod = AccessTools.Method(physicsManagerType, "SendTrackedEntitiesStateChanges");
         if (sendTrackedMethod != null)
         {
             harmony.Patch(sendTrackedMethod,
-                transpiler: new HarmonyMethod(typeof(PhysicsManagerMethodListOptimizer), nameof(SendTrackedEntitiesStateChanges_Transpiler)));        }
+                transpiler: new HarmonyMethod(typeof(PhysicsManagerMethodListOptimizer), nameof(SendTrackedEntitiesStateChanges_Transpiler)));
+        }
+        else
+        {
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnablePhysicsManagerMethodListOptimization), "SendTrackedEntitiesStateChanges", false, "target method not found");
+        }
     }
 
     public static IEnumerable<CodeInstruction> SendPositionsAndAnimations_Transpiler(IEnumerable<CodeInstruction> instructions)
@@ -62,6 +74,7 @@ public static class PhysicsManagerMethodListOptimizer
 
         if (allocCount != 3)
         {
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnablePhysicsManagerMethodListOptimization), "SendPositionsAndAnimations", false, $"expected 3 list allocations, found {allocCount}");
             api?.Logger.Warning($"[Tungsten] SendPositionsAndAnimations: Expected 3 list allocations, found {allocCount}. Optimization disabled.");
             return instructions;
         }
@@ -70,6 +83,7 @@ public static class PhysicsManagerMethodListOptimizer
             .GetMethod(nameof(GetReusableList), 1, new[] { typeof(int) });
         if (getReusableListGeneric == null)
         {
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnablePhysicsManagerMethodListOptimization), "SendPositionsAndAnimations", false, "GetReusableList<T> method not found");
             api?.Logger.Warning("[Tungsten] SendPositionsAndAnimations: Could not resolve GetReusableList<T>. Optimization disabled.");
             return instructions;
         }
@@ -90,8 +104,15 @@ public static class PhysicsManagerMethodListOptimizer
             }
         }
 
-        if (replaced > 0)
+        if (replaced == 3)
+        {
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnablePhysicsManagerMethodListOptimization), "SendPositionsAndAnimations", true);
             api?.Logger.Debug($"[Tungsten] SendPositionsAndAnimations: Replaced {replaced} list allocations");
+        }
+        else
+        {
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnablePhysicsManagerMethodListOptimization), "SendPositionsAndAnimations", false, $"replaced {replaced} of 3 list allocations");
+        }
 
         return codes;
     }
@@ -114,6 +135,7 @@ public static class PhysicsManagerMethodListOptimizer
 
         if (allocCount != 1)
         {
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnablePhysicsManagerMethodListOptimization), "SendTrackedEntitiesStateChanges", false, $"expected 1 list allocation, found {allocCount}");
             api?.Logger.Warning($"[Tungsten] SendTrackedEntitiesStateChanges: Expected 1 list allocation, found {allocCount}. Optimization disabled.");
             return instructions;
         }
@@ -122,6 +144,7 @@ public static class PhysicsManagerMethodListOptimizer
             .GetMethod(nameof(GetReusableList), 1, new[] { typeof(int) });
         if (getReusableListGeneric == null)
         {
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnablePhysicsManagerMethodListOptimization), "SendTrackedEntitiesStateChanges", false, "GetReusableList<T> method not found");
             api?.Logger.Warning("[Tungsten] SendTrackedEntitiesStateChanges: Could not resolve GetReusableList<T>. Optimization disabled.");
             return instructions;
         }
@@ -141,8 +164,15 @@ public static class PhysicsManagerMethodListOptimizer
             }
         }
 
-        if (replaced > 0)
+        if (replaced == 1)
+        {
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnablePhysicsManagerMethodListOptimization), "SendTrackedEntitiesStateChanges", true);
             api?.Logger.Debug($"[Tungsten] SendTrackedEntitiesStateChanges: Replaced {replaced} list allocation");
+        }
+        else
+        {
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnablePhysicsManagerMethodListOptimization), "SendTrackedEntitiesStateChanges", false, "list allocation replacement was not applied");
+        }
 
         return codes;
     }

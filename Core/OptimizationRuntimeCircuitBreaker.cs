@@ -35,6 +35,7 @@ namespace Tungsten
         private static readonly CircuitBreakerFlag alwaysActiveFlag = new(true);
         private static volatile bool enabled = true;
         private static readonly ConcurrentDictionary<string, byte> disabledKeys = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly ConcurrentDictionary<string, string> disabledReasons = new(StringComparer.OrdinalIgnoreCase);
         private static readonly ConcurrentDictionary<string, byte> perKeyLogGates = new(StringComparer.OrdinalIgnoreCase);
         private static readonly ConcurrentDictionary<string, CircuitBreakerFlag> flags = new(StringComparer.OrdinalIgnoreCase);
         private static int resetLogGate;
@@ -47,6 +48,7 @@ namespace Tungsten
                 if (!isEnabled)
                 {
                     disabledKeys.Clear();
+                    disabledReasons.Clear();
                     perKeyLogGates.Clear();
                     resetLogGate = 0;
                     foreach (CircuitBreakerFlag flag in flags.Values)
@@ -113,6 +115,7 @@ namespace Tungsten
                 lock (stateLock)
                 {
                     disabledKeys.Clear();
+                    disabledReasons.Clear();
                     perKeyLogGates.Clear();
                     resetLogGate = 0;
                     foreach (CircuitBreakerFlag flag in flags.Values)
@@ -150,6 +153,7 @@ namespace Tungsten
                     return;
 
                 disabledKeys[optimizationKey] = 1;
+                disabledReasons[optimizationKey] = string.IsNullOrWhiteSpace(reason) ? "no reason reported" : reason;
                 if (flags.TryGetValue(optimizationKey, out CircuitBreakerFlag flag))
                 {
                     flag.active = false;
@@ -193,6 +197,17 @@ namespace Tungsten
 
             string degradedList = string.Join(", ", disabledKeys.Keys.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
             return "CircuitBreaker=ON (degraded=" + degradedCount + ": " + degradedList + ")";
+        }
+
+        public static bool TryGetDisabledReason(string optimizationKey, out string reason)
+        {
+            if (string.IsNullOrWhiteSpace(optimizationKey))
+            {
+                reason = null;
+                return false;
+            }
+
+            return disabledReasons.TryGetValue(optimizationKey, out reason);
         }
     }
 }

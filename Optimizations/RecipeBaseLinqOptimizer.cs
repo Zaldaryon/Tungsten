@@ -22,6 +22,8 @@ namespace Tungsten
             var recipeBaseType = AccessTools.TypeByName("Vintagestory.API.Common.RecipeBase");
             if (recipeBaseType == null)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableRecipeBaseLinqOptimization), "MergeStacks", false, "RecipeBase type not found");
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableRecipeBaseLinqOptimization), "MatchWildcardIngredients", false, "RecipeBase type not found");
                 api.Logger.Warning("[Tungsten] [RecipeBaseLinqOptimization] Could not find RecipeBase type");
                 return;
             }
@@ -30,9 +32,11 @@ namespace Tungsten
             if (mergeStacks != null)
             {
                 harmony.Patch(mergeStacks, prefix: new HarmonyMethod(typeof(RecipeBaseLinqOptimizer), nameof(MergeStacks_Prefix)));
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableRecipeBaseLinqOptimization), "MergeStacks", true);
             }
             else
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableRecipeBaseLinqOptimization), "MergeStacks", false, "target method not found");
                 api.Logger.Warning("[Tungsten] [RecipeBaseLinqOptimization] Could not find MergeStacks method");
             }
 
@@ -40,9 +44,11 @@ namespace Tungsten
             if (matchWildcard != null)
             {
                 harmony.Patch(matchWildcard, prefix: new HarmonyMethod(typeof(RecipeBaseLinqOptimizer), nameof(MatchWildcardIngredients_Prefix)));
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableRecipeBaseLinqOptimization), "MatchWildcardIngredients", true);
             }
             else
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableRecipeBaseLinqOptimization), "MatchWildcardIngredients", false, "target method not found");
                 api.Logger.Warning("[Tungsten] [RecipeBaseLinqOptimization] Could not find MatchWildcardIngredients method");
             }
         }

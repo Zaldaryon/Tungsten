@@ -27,19 +27,29 @@ public static class ClassRegistryFrozenOptimizer
     public static void Initialize(ICoreServerAPI serverApi, Harmony harmony)
     {
         api = serverApi;
+        OptimizationStartupStatus.MarkPending(nameof(TungstenConfig.EnableClassRegistryFrozenOptimization), "ModsAndConfigReady callback");
         serverApi.Event.ServerRunPhase(EnumServerRunPhase.ModsAndConfigReady, OptimizeRegistries);
     }
 
     private static void OptimizeRegistries()
     {
         if (disabled || !circuitFlag.IsActive)
+        {
+            OptimizationStartupStatus.RecordDeferredResult(
+                nameof(TungstenConfig.EnableClassRegistryFrozenOptimization),
+                "ClassRegistryCompaction",
+                false,
+                "disabled before the ModsAndConfigReady callback");
             return;
+        }
 
+        int trimmed = 0;
         try
         {
             var classRegistryType = AccessTools.TypeByName("Vintagestory.Common.ClassRegistry");
             if (classRegistryType == null)
             {
+                OptimizationStartupStatus.RecordDeferredResult(nameof(TungstenConfig.EnableClassRegistryFrozenOptimization), "ClassRegistryCompaction", false, "ClassRegistry type not found");
                 api.Logger.Warning("[Tungsten] [ClassRegistryFrozenOptimization] Could not find ClassRegistry type");
                 return;
             }
@@ -47,11 +57,11 @@ public static class ClassRegistryFrozenOptimizer
             var instance = GetClassRegistryInstance(classRegistryType);
             if (instance == null)
             {
+                OptimizationStartupStatus.RecordDeferredResult(nameof(TungstenConfig.EnableClassRegistryFrozenOptimization), "ClassRegistryCompaction", false, "ClassRegistry instance not found");
                 api.Logger.Warning("[Tungsten] [ClassRegistryFrozenOptimization] Could not get ClassRegistry instance");
                 return;
             }
 
-            int trimmed = 0;
             int totalEntries = 0;
 
             // Process all dictionary fields
@@ -85,10 +95,26 @@ public static class ClassRegistryFrozenOptimizer
             }
 
             if (trimmed > 0)
+            {
+                OptimizationStartupStatus.RecordDeferredResult(nameof(TungstenConfig.EnableClassRegistryFrozenOptimization), "ClassRegistryCompaction", true);
                 api.Logger.Notification($"[Tungsten] [ClassRegistryFrozenOptimization] Compacted {trimmed} dictionaries ({totalEntries} total entries)");
+            }
+            else
+            {
+                OptimizationStartupStatus.RecordDeferredResult(nameof(TungstenConfig.EnableClassRegistryFrozenOptimization), "ClassRegistryCompaction", false, "no registry dictionaries were compacted");
+            }
         }
         catch (Exception ex)
         {
+            if (trimmed > 0)
+            {
+                OptimizationStartupStatus.RecordDeferredResult(nameof(TungstenConfig.EnableClassRegistryFrozenOptimization), "ClassRegistryCompaction", true);
+                OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableClassRegistryFrozenOptimization), $"callback failed after compacting {trimmed} dictionaries: {ex.Message}");
+            }
+            else
+            {
+                OptimizationStartupStatus.RecordDeferredResult(nameof(TungstenConfig.EnableClassRegistryFrozenOptimization), "ClassRegistryCompaction", false, ex.Message);
+            }
             Disable("exception: " + ex.Message);
         }
     }

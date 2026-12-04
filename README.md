@@ -164,13 +164,14 @@ If you'd like to support my mods and need a server of your own, check out:
 - `FrameProfilerSlowTickThreshold: 40`
 
 ## Commands
-- `/tungsten` shows optimization status + runtime health.
+- `/tungsten` shows configured optimization flags, patch application status, and runtime circuit-breaker health.
 - `/tungsten all on|off` toggles all optimization flags (restart required).
 - `/tungsten <optimization> on|off` toggles one optimization flag.
 - `/tungsten capacitytrimming on|off` toggles capacity trimming of reused collections (applied immediately).
 - `/tungsten reload` reloads config and applies runtime-safe settings.
 - `/tungsten stats [on|off]` shows/toggles advanced monitoring.
 - `/tungsten health` shows multi-mod patch conflicts and event handler counts.
+- `/tungsten diag [all|<module>] [on|off|dump|reset]` controls registered diagnostic modules.
 - `/tungsten manifest` dumps current token-independent canonical IL signatures to the server log.
 - `/tungsten benchmarkharness [on|off]` controls benchmark harness.
 - `/tungsten frameprofiler on|off [thresholdMs]` controls vanilla frame profiler integration.

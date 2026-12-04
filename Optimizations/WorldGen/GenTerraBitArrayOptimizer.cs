@@ -43,16 +43,19 @@ namespace Tungsten
 
                 if (arr == null || arr.Length == 0)
                 {
+                    OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableGenTerraBitArrayOptimization), "BitArray _array accessor failed");
                     api.Logger.Warning("[Tungsten] [GenTerraBitArray] _array accessor failed. Aborting.");
                     return;
                 }
                 if (bitLen != 17)
                 {
+                    OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableGenTerraBitArrayOptimization), $"BitArray _bitLength mismatch: {bitLen}");
                     api.Logger.Warning($"[Tungsten] [GenTerraBitArray] _bitLength mismatch: expected 17, got {bitLen}. Aborting.");
                     return;
                 }
                 if ((arr[0] & 1) == 0 || (arr[0] & (1 << 7)) == 0 || (arr[2] & 1) == 0)
                 {
+                    OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableGenTerraBitArrayOptimization), "BitArray layout verification failed");
                     api.Logger.Warning("[Tungsten] [GenTerraBitArray] Bit layout verification failed. Aborting.");
                     return;
                 }
@@ -61,12 +64,14 @@ namespace Tungsten
                 ver++;
                 if (GetVersion(testBits) != prevVer + 1)
                 {
+                    OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableGenTerraBitArrayOptimization), "BitArray _version accessor is not writable");
                     api.Logger.Warning("[Tungsten] [GenTerraBitArray] _version accessor not writable. Aborting.");
                     return;
                 }
             }
             catch (Exception ex)
             {
+                OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableGenTerraBitArrayOptimization), "startup probe failed: " + ex.Message);
                 api.Logger.Warning($"[Tungsten] [GenTerraBitArray] Startup probe failed: {ex.Message}. Aborting.");
                 return;
             }
@@ -74,6 +79,7 @@ namespace Tungsten
             // Self-test: compare Fast* methods against vanilla BitArray for multiple sizes
             if (!RunEquivalenceSelfTest())
             {
+                OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableGenTerraBitArrayOptimization), "equivalence self-test failed");
                 api.Logger.Warning("[Tungsten] [GenTerraBitArray] Equivalence self-test FAILED. Aborting.");
                 return;
             }
@@ -81,6 +87,7 @@ namespace Tungsten
             var genTerraType = AccessTools.TypeByName("Vintagestory.ServerMods.GenTerra");
             if (genTerraType == null)
             {
+                OptimizationStartupStatus.MarkInitializationFailed(nameof(TungstenConfig.EnableGenTerraBitArrayOptimization), "GenTerra type not found");
                 api.Logger.Warning("[Tungsten] [GenTerraBitArray] GenTerra type not found");
                 return;
             }
@@ -89,6 +96,8 @@ namespace Tungsten
             var generateMethod = ResolveGenerateMethod(genTerraType);
             if (generateMethod == null)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableGenTerraBitArrayOptimization), "generate", false, "generate method not found");
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableGenTerraBitArrayOptimization), "Parallel.For lambda", false, "generate method not found");
                 api.Logger.Warning("[Tungsten] [GenTerraBitArray] generate() method not found");
                 return;
             }
@@ -100,6 +109,7 @@ namespace Tungsten
             var parallelLambda = ResolveParallelLambda(genTerraType);
             if (parallelLambda == null)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableGenTerraBitArrayOptimization), "Parallel.For lambda", false, "target lambda not found");
                 api.Logger.Warning("[Tungsten] [GenTerraBitArray] Parallel.For lambda not found. Only Phase 4 reads patched.");
             }
             else
@@ -195,10 +205,11 @@ namespace Tungsten
         /// Shared transpiler: replaces all BitArray callvirt with direct byte[] operations.
         /// </summary>
         [HarmonyTranspiler]
-        public static IEnumerable<CodeInstruction> ReplaceBitArrayOps_Transpiler(IEnumerable<CodeInstruction> instructions)
+        public static IEnumerable<CodeInstruction> ReplaceBitArrayOps_Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase __originalMethod)
         {
             var codes = new List<CodeInstruction>(instructions);
             var logger = TungstenMod.Instance?.Api?.Logger;
+            string target = __originalMethod?.Name == "generate" ? "generate" : "Parallel.For lambda";
 
             var setAllMethod = AccessTools.Method(typeof(BitArray), "SetAll", new[] { typeof(bool) });
             var setItemMethod = AccessTools.Method(typeof(BitArray), "set_Item", new[] { typeof(int), typeof(bool) });
@@ -206,6 +217,7 @@ namespace Tungsten
 
             if (setAllMethod == null || setItemMethod == null || getItemMethod == null)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableGenTerraBitArrayOptimization), target, false, "BitArray methods not resolved");
                 logger?.Warning("[Tungsten] [GenTerraBitArray] BitArray methods not resolved. Transpiler aborted.");
                 return instructions;
             }
@@ -240,7 +252,12 @@ namespace Tungsten
             int total = replacedSetAll + replacedSetItem + replacedGetItem;
             if (total > 0)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableGenTerraBitArrayOptimization), target, true);
                 logger?.Notification($"[Tungsten] [GenTerraBitArray] Transpiled: SetAll={replacedSetAll}, set_Item={replacedSetItem}, get_Item={replacedGetItem}");
+            }
+            else
+            {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableGenTerraBitArrayOptimization), target, false, "no BitArray calls were replaced");
             }
 
             return codes;

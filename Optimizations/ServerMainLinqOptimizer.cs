@@ -30,6 +30,7 @@ public static class ServerMainLinqOptimizer
 
         if (getter == null || prefix == null)
         {
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableServerMainLinqOptimization), "AllOnlinePlayers", false, "target getter or prefix not found");
             Disable("target getter or prefix not found");
             return;
         }
@@ -37,9 +38,11 @@ public static class ServerMainLinqOptimizer
         try
         {
             harmony.Patch(getter, prefix: new HarmonyMethod(prefix));
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableServerMainLinqOptimization), "AllOnlinePlayers", true);
         }
         catch (Exception ex)
         {
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableServerMainLinqOptimization), "AllOnlinePlayers", false, ex.Message);
             Disable($"patch failed: {ex.Message}");
         }
     }
