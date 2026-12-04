@@ -57,6 +57,12 @@ public class EntityListReuseOptimizer
     public void ApplyPatches(Harmony harmony)
     {
         var entitySimulationType = AccessTools.TypeByName("Vintagestory.Server.ServerSystemEntitySimulation");
+        if (entitySimulationType == null)
+        {
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableEntityListReuse), "TickEntities", false, "ServerSystemEntitySimulation type not found");
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableEntityListReuse), "SendEntityDespawns", false, "ServerSystemEntitySimulation type not found");
+            return;
+        }
 
         // Patch TickEntities method
         var tickEntitiesMethod = AccessTools.Method(entitySimulationType, "TickEntities");
@@ -65,6 +71,10 @@ public class EntityListReuseOptimizer
             var tickEntitiesTranspiler = new HarmonyMethod(typeof(EntityListReuseOptimizer), nameof(TickEntities_Transpiler));
             harmony.Patch(tickEntitiesMethod, transpiler: tickEntitiesTranspiler);
         }
+        else
+        {
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableEntityListReuse), "TickEntities", false, "target method not found");
+        }
 
         // Patch SendEntityDespawns method
         var sendEntityDespawnsMethod = AccessTools.Method(entitySimulationType, "SendEntityDespawns");
@@ -72,6 +82,10 @@ public class EntityListReuseOptimizer
         {
             var sendDespawnsTranspiler = new HarmonyMethod(typeof(EntityListReuseOptimizer), nameof(SendEntityDespawns_Transpiler));
             harmony.Patch(sendEntityDespawnsMethod, transpiler: sendDespawnsTranspiler);
+        }
+        else
+        {
+            RecordSendEntityDespawnsResult(false, "target method not found");
         }
     }
 
@@ -108,6 +122,7 @@ public class EntityListReuseOptimizer
         // Safety check: TickEntities should have exactly 1 List allocation
         if (replacementCount != 1)
         {
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableEntityListReuse), "TickEntities", false, $"expected 1 List allocation, found {replacementCount}");
             TungstenMod.Instance?.Api?.Logger?.Warning(
                 $"[Tungsten] EntityListReuse: Expected 1 List allocation in TickEntities, found {replacementCount}. Optimization disabled for safety.");
             // Return original unmodified instructions
@@ -117,6 +132,7 @@ public class EntityListReuseOptimizer
         }
 
         tickEntitiesPatched = true;
+        OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableEntityListReuse), "TickEntities", true);
         foreach (var code in codes)
             yield return code;
     }
@@ -167,6 +183,7 @@ public class EntityListReuseOptimizer
 
         if (packetEntityDespawnType == null)
         {
+            RecordSendEntityDespawnsResult(false, "Packet_EntityDespawn type not found");
             TungstenMod.Instance?.Api?.Logger?.Warning(
                 "[Tungsten] EntityListReuse: Could not find Packet_EntityDespawn type. Optimization disabled.");
             foreach (var instruction in instructions)
@@ -190,6 +207,7 @@ public class EntityListReuseOptimizer
 
         if (setEntityIdMethod == null || setDespawnReasonMethod == null || setDeathDamageSourceMethod == null)
         {
+            RecordSendEntityDespawnsResult(false, "required packet setter method not found");
             TungstenMod.Instance?.Api?.Logger?.Warning(
                 $"[Tungsten] EntityListReuse: Could not find setter methods (SetEntityId={setEntityIdMethod != null}, SetDespawnReason={setDespawnReasonMethod != null}, SetDeathDamageSource={setDeathDamageSourceMethod != null}). Optimization disabled.");
             foreach (var instruction in instructions)
@@ -225,6 +243,7 @@ public class EntityListReuseOptimizer
         // Step 3: Validate we found all three usages
         if (!entityIdListLocalVar.HasValue || !despawnReasonListLocalVar.HasValue || !damageSourceListLocalVar.HasValue)
         {
+            RecordSendEntityDespawnsResult(false, "could not trace all list usages");
             TungstenMod.Instance?.Api?.Logger?.Warning(
                 $"[Tungsten] EntityListReuse: Could not trace list usage in SendEntityDespawns (found: EntityId={entityIdListLocalVar.HasValue}, DespawnReason={despawnReasonListLocalVar.HasValue}, DamageSource={damageSourceListLocalVar.HasValue}). Optimization disabled.");
             foreach (var instruction in instructions)
@@ -237,6 +256,7 @@ public class EntityListReuseOptimizer
             !listAllocations.ContainsKey(despawnReasonListLocalVar.Value) ||
             !listAllocations.ContainsKey(damageSourceListLocalVar.Value))
         {
+            RecordSendEntityDespawnsResult(false, "list usage does not match allocations");
             TungstenMod.Instance?.Api?.Logger?.Warning(
                 "[Tungsten] EntityListReuse: List usage doesn't match allocations in SendEntityDespawns. Optimization disabled.");
             foreach (var instruction in instructions)
@@ -253,6 +273,7 @@ public class EntityListReuseOptimizer
             despawnReasonAlloc.elementType != typeof(int) ||
             damageSourceAlloc.elementType != typeof(int))
         {
+            RecordSendEntityDespawnsResult(false, "list types do not match expected packet fields");
             TungstenMod.Instance?.Api?.Logger?.Warning(
                 "[Tungsten] EntityListReuse: List types don't match expectations in SendEntityDespawns. Optimization disabled.");
             foreach (var instruction in instructions)
@@ -264,9 +285,19 @@ public class EntityListReuseOptimizer
         ReplaceInstructionPreservingMetadata(codes, entityIdAlloc.allocIndex, getEntityIdList);
         ReplaceInstructionPreservingMetadata(codes, despawnReasonAlloc.allocIndex, getDespawnReasonList);
         ReplaceInstructionPreservingMetadata(codes, damageSourceAlloc.allocIndex, getDamageSourceList);
+        RecordSendEntityDespawnsResult(true);
 
         foreach (var code in codes)
             yield return code;
+    }
+
+    private static void RecordSendEntityDespawnsResult(bool applied, string reason = null)
+    {
+        OptimizationStartupStatus.RecordTarget(
+            nameof(TungstenConfig.EnableEntityListReuse),
+            "SendEntityDespawns",
+            applied,
+            reason);
     }
 
     private static void ReplaceInstructionPreservingMetadata(List<CodeInstruction> codes, int index, MethodInfo method)

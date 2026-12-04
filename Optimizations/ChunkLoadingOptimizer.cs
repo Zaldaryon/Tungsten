@@ -31,6 +31,8 @@ namespace Tungsten
             var supplyChunksType = AccessTools.TypeByName("Vintagestory.Server.ServerSystemSupplyChunks");
             if (supplyChunksType == null)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableChunkLoadingOptimization), "moveRequestsToGeneratingQueue", false, "ServerSystemSupplyChunks type not found");
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableChunkLoadingOptimization), "deleteChunkColumns", false, "ServerSystemSupplyChunks type not found");
                 api.Logger.Warning("[Tungsten] [ChunkLoadingOptimizer] Could not find ServerSystemSupplyChunks type");
                 return;
             }
@@ -41,12 +43,20 @@ namespace Tungsten
                 harmony.Patch(moveRequestsMethod, 
                     transpiler: new HarmonyMethod(typeof(ChunkLoadingOptimizer), nameof(MoveRequests_Transpiler)));
             }
+            else
+            {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableChunkLoadingOptimization), "moveRequestsToGeneratingQueue", false, "target method not found");
+            }
 
             var deleteChunksMethod = AccessTools.Method(supplyChunksType, "deleteChunkColumns");
             if (deleteChunksMethod != null)
             {
                 harmony.Patch(deleteChunksMethod,
                     transpiler: new HarmonyMethod(typeof(ChunkLoadingOptimizer), nameof(DeleteChunks_Transpiler)));
+            }
+            else
+            {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableChunkLoadingOptimization), "deleteChunkColumns", false, "target method not found");
             }
         }
 
@@ -67,11 +77,13 @@ namespace Tungsten
 
             if (allocCount != 1)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableChunkLoadingOptimization), "moveRequestsToGeneratingQueue", false, $"expected 1 List<long> allocation, found {allocCount}");
                 TungstenMod.Instance?.Api?.Logger?.Warning(
                     $"[Tungsten] [ChunkLoadingOptimizer] moveRequestsToGeneratingQueue: Expected 1 List<long> allocation, found {allocCount}. Optimization disabled.");
                 return instructions;
             }
 
+            bool replaced = false;
             for (int i = 0; i < codes.Count; i++)
             {
                 if (codes[i].opcode == OpCodes.Newobj && codes[i].operand is ConstructorInfo ctor)
@@ -83,11 +95,17 @@ namespace Tungsten
                         replacement.labels.AddRange(codes[i].labels);
                         replacement.blocks.AddRange(codes[i].blocks);
                         codes[i] = replacement;
+                        replaced = true;
                         break;
                     }
                 }
             }
 
+            OptimizationStartupStatus.RecordTarget(
+                nameof(TungstenConfig.EnableChunkLoadingOptimization),
+                "moveRequestsToGeneratingQueue",
+                replaced,
+                replaced ? null : "allocation instruction not found");
             return codes;
         }
 
@@ -120,6 +138,7 @@ namespace Tungsten
 
             if (listAllocCount != 2 || setAllocCount != 1)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableChunkLoadingOptimization), "deleteChunkColumns", false, $"expected 2 List<> and 1 HashSet<> allocations, found {listAllocCount} and {setAllocCount}");
                 TungstenMod.Instance?.Api?.Logger?.Warning(
                     $"[Tungsten] [ChunkLoadingOptimizer] deleteChunkColumns: Expected 2 List<> and 1 HashSet<> allocations, found {listAllocCount} and {setAllocCount}. Optimization disabled.");
                 return instructions;
@@ -131,6 +150,7 @@ namespace Tungsten
                 .GetMethod(nameof(ReusableCollectionPool.GetHashSet), 1, new[] { typeof(int) });
             if (getListGeneric == null || getSetGeneric == null)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableChunkLoadingOptimization), "deleteChunkColumns", false, "reusable collection methods not found");
                 TungstenMod.Instance?.Api?.Logger?.Warning(
                     "[Tungsten] [ChunkLoadingOptimizer] deleteChunkColumns: Could not resolve ReusableCollectionPool methods. Optimization disabled.");
                 return instructions;
@@ -159,6 +179,7 @@ namespace Tungsten
                 }
             }
 
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableChunkLoadingOptimization), "deleteChunkColumns", true);
             return codes;
         }
 

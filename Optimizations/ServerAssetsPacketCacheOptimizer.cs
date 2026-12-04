@@ -113,6 +113,7 @@ namespace Tungsten
                 tcpPreparePacketMethod == null || tcpHiPerformanceSendMethod == null ||
                 tcpSendPreparedPacketMethod == null || tcpSendPreparedBytesMethod == null)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableServerAssetsPacketCacheOptimization), "SendServerAssets", false, "required ServerMain/TcpNetConnection method not found");
                 OptimizationRuntimeCircuitBreaker.Disable(
                     OptimizationKey,
                     "Required ServerMain/TcpNetConnection methods not found");
@@ -141,14 +142,17 @@ namespace Tungsten
                 {
                     harmony.Unpatch(sendServerAssets, HarmonyPatchType.Transpiler, harmony.Id);
                     active = false;
+                    OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableServerAssetsPacketCacheOptimization), "SendServerAssets", false, "transpiler did not replace SendPacket");
                     return;
                 }
 
                 active = true;
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableServerAssetsPacketCacheOptimization), "SendServerAssets", true);
             }
             catch (Exception ex)
             {
                 active = false;
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableServerAssetsPacketCacheOptimization), "SendServerAssets", false, ex.Message);
                 OptimizationRuntimeCircuitBreaker.Disable(
                     OptimizationKey,
                     $"Patch registration failed: {ex.GetType().Name} {ex.Message}");
@@ -180,6 +184,7 @@ namespace Tungsten
 
             if (sendPacket == null || replacement == null)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableServerAssetsPacketCacheOptimization), "SendServerAssets", false, "transpiler methods could not be resolved");
                 OptimizationRuntimeCircuitBreaker.Disable(
                     OptimizationKey,
                     "Could not resolve SendServerAssets transpiler target");
@@ -202,6 +207,7 @@ namespace Tungsten
 
             if (matches != 1)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableServerAssetsPacketCacheOptimization), "SendServerAssets", false, $"expected 1 SendPacket call, found {matches}");
                 OptimizationRuntimeCircuitBreaker.Disable(
                     OptimizationKey,
                     $"Expected 1 SendPacket(int, BoxedPacket) call in SendServerAssets, found {matches}");

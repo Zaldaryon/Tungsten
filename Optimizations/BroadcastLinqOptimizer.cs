@@ -61,6 +61,8 @@ public static class BroadcastLinqOptimizer
             sendBytesMethod == null || sendUdpMethod == null ||
             bytePrefix == null || udpPrefix == null)
         {
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBroadcastLinqOptimization), "BroadcastArbitraryPacket", false, "target method, send helper, or prefix not found");
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBroadcastLinqOptimization), "BroadcastArbitraryUdpPacket", false, "target method, send helper, or prefix not found");
             Disable("target methods or prefixes not found");
             return;
         }
@@ -75,6 +77,8 @@ public static class BroadcastLinqOptimizer
         catch (Exception ex)
         {
             Disable($"SendPacket delegate binding failed: {ex.Message}");
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBroadcastLinqOptimization), "BroadcastArbitraryPacket", false, ex.Message);
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBroadcastLinqOptimization), "BroadcastArbitraryUdpPacket", false, ex.Message);
             return;
         }
 
@@ -90,7 +94,13 @@ public static class BroadcastLinqOptimizer
             if (bytePatched)
                 harmony.Unpatch(byteBroadcastMethod, bytePrefix);
             Disable($"patch failed: {ex.Message}");
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBroadcastLinqOptimization), "BroadcastArbitraryPacket", false, ex.Message);
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBroadcastLinqOptimization), "BroadcastArbitraryUdpPacket", false, ex.Message);
+            return;
         }
+
+        OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBroadcastLinqOptimization), "BroadcastArbitraryPacket", true);
+        OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBroadcastLinqOptimization), "BroadcastArbitraryUdpPacket", true);
     }
 
     private static bool BroadcastBytesCore_Prefix(ServerMain __instance, byte[] data, IServerPlayer[] skipPlayers)

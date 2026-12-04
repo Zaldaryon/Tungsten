@@ -316,14 +316,8 @@ namespace Tungsten
             var status = new StringBuilder(1024);
             status.AppendLine($"Tungsten v{mod.Mod?.Info?.Version ?? "?"} - Optimizations:");
 
-            string OptState(bool enabledInConfig, string configProperty)
-            {
-                if (!enabledInConfig)
-                    return "OFF";
-                return manifestResult.IsDisabled(configProperty)
-                    ? "OFF (IL mismatch)"
-                    : "ON";
-            }
+            string OptState(bool enabledInConfig, string configProperty) =>
+                OptimizationStartupStatus.Format(configProperty, enabledInConfig);
 
             status.Append("entitylistreuse: ").Append(OptState(config.EnableEntityListReuse, nameof(TungstenConfig.EnableEntityListReuse))).Append(" | ");
             status.Append("blocklistreuse: ").Append(OptState(config.EnableBlockListReuse, nameof(TungstenConfig.EnableBlockListReuse))).AppendLine();

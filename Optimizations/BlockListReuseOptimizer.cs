@@ -51,6 +51,7 @@ public class BlockListReuseOptimizer
 
         if (blockSimulationType == null)
         {
+            RecordTranspilerResult(false, "ServerSystemBlockSimulation type not found");
             api.Logger.Warning("[Tungsten] BlockListReuse: Could not find ServerSystemBlockSimulation type. Optimization disabled.");
             return;
         }
@@ -64,6 +65,7 @@ public class BlockListReuseOptimizer
         }
         else
         {
+            RecordTranspilerResult(false, "HandleDirtyAndUpdatedBlocks method not found");
             api.Logger.Warning("[Tungsten] BlockListReuse: Could not find HandleDirtyAndUpdatedBlocks method. Optimization disabled.");
         }
     }
@@ -116,6 +118,7 @@ public class BlockListReuseOptimizer
         // Validate we found exactly 3 List<BlockPos> allocations
         if (listAllocations.Count != 3)
         {
+            RecordTranspilerResult(false, $"expected 3 List<BlockPos> allocations, found {listAllocations.Count}");
             TungstenMod.Instance?.Api?.Logger?.Warning(
                 $"[Tungsten] BlockListReuse: Expected 3 List<BlockPos> allocations in HandleDirtyAndUpdatedBlocks, found {listAllocations.Count}. Game code may have changed. Optimization disabled for safety.");
             foreach (var instruction in instructions)
@@ -134,6 +137,7 @@ public class BlockListReuseOptimizer
 
         if (serverMainType == null)
         {
+            RecordTranspilerResult(false, "ServerMain type not found");
             TungstenMod.Instance?.Api?.Logger?.Warning(
                 "[Tungsten] BlockListReuse: Could not find ServerMain type. Optimization disabled.");
             foreach (var instruction in instructions)
@@ -146,6 +150,7 @@ public class BlockListReuseOptimizer
 
         if (sendSetBlocksPacketMethod == null || sendSetDecorsPacketsMethod == null)
         {
+            RecordTranspilerResult(false, "packet sending methods not found");
             TungstenMod.Instance?.Api?.Logger?.Warning(
                 $"[Tungsten] BlockListReuse: Could not find packet sending methods (SendSetBlocksPacket={sendSetBlocksPacketMethod != null}, SendSetDecorsPackets={sendSetDecorsPacketsMethod != null}). Optimization disabled.");
             foreach (var instruction in instructions)
@@ -277,6 +282,7 @@ public class BlockListReuseOptimizer
         // Step 4: Validate we identified all three lists semantically
         if (!modifiedBlocksListLocalVar.HasValue || !modifiedBlocksNoRelightListLocalVar.HasValue || !modifiedDecorsListLocalVar.HasValue)
         {
+            RecordTranspilerResult(false, "semantic analysis did not identify all three lists");
             TungstenMod.Instance?.Api?.Logger?.Warning(
                 $"[Tungsten] BlockListReuse: Semantic analysis failed (ModifiedBlocks={modifiedBlocksListLocalVar.HasValue}, ModifiedBlocksNoRelight={modifiedBlocksNoRelightListLocalVar.HasValue}, ModifiedDecors={modifiedDecorsListLocalVar.HasValue}). Optimization disabled for safety.");
             foreach (var instruction in instructions)
@@ -289,6 +295,7 @@ public class BlockListReuseOptimizer
             !listAllocations.ContainsKey(modifiedBlocksNoRelightListLocalVar.Value) ||
             !listAllocations.ContainsKey(modifiedDecorsListLocalVar.Value))
         {
+            RecordTranspilerResult(false, "identified list usage does not match allocations");
             TungstenMod.Instance?.Api?.Logger?.Warning(
                 "[Tungsten] BlockListReuse: List usage doesn't match allocations in HandleDirtyAndUpdatedBlocks. Optimization disabled.");
             foreach (var instruction in instructions)
@@ -304,8 +311,18 @@ public class BlockListReuseOptimizer
         ReplaceInstructionPreservingMetadata(codes, modifiedBlocksAlloc.allocIndex, getModifiedBlocksList);
         ReplaceInstructionPreservingMetadata(codes, modifiedBlocksNoRelightAlloc.allocIndex, getModifiedBlocksNoRelightList);
         ReplaceInstructionPreservingMetadata(codes, modifiedDecorsAlloc.allocIndex, getModifiedDecorsList);
+        RecordTranspilerResult(true);
         foreach (var code in codes)
             yield return code;
+    }
+
+    private static void RecordTranspilerResult(bool applied, string reason = null)
+    {
+        OptimizationStartupStatus.RecordTarget(
+            nameof(TungstenConfig.EnableBlockListReuse),
+            "HandleDirtyAndUpdatedBlocks",
+            applied,
+            reason);
     }
 
     private static void ReplaceInstructionPreservingMetadata(List<CodeInstruction> codes, int index, MethodInfo method)

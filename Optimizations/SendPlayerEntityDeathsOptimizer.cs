@@ -2,6 +2,7 @@ using HarmonyLib;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Reflection.Emit;
 using System.Threading;
 using Vintagestory.API.Server;
@@ -79,7 +80,7 @@ public class SendPlayerEntityDeathsOptimizer
         }
     }
 
-    public static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+    public static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase __originalMethod)
     {
         var codes = new List<CodeInstruction>(instructions);
         var toReusableListGeneric = Array.Find(
@@ -138,6 +139,10 @@ public class SendPlayerEntityDeathsOptimizer
             return instructions;
         }
 
+        OptimizationStartupStatus.RecordTarget(
+            nameof(TungstenConfig.EnableSendPlayerEntityDeathsOptimization),
+            __originalMethod?.Name ?? "SendPlayerEntityDeaths",
+            true);
         return codes;
     }
 
@@ -162,6 +167,7 @@ public class SendPlayerEntityDeathsOptimizer
     {
         Interlocked.Increment(ref failureCount);
         disabled = true;
+        OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableSendPlayerEntityDeathsOptimization), "SendPlayerEntityDeaths", false, reason);
         OptimizationRuntimeCircuitBreaker.Disable(CircuitKey, reason, emitLog: false);
 
         if (Interlocked.CompareExchange(ref disableLogGate, 1, 0) == 0)

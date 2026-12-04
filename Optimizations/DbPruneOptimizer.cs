@@ -85,15 +85,20 @@ namespace Tungsten
 
         private static volatile BoundClosureFields boundFields;
         private static volatile MethodInfo forAllChunksMethod;
+        private static volatile bool transpilerMatched;
 
         public static void ApplyPatches(Harmony harmony, ICoreServerAPI api)
         {
             if (!VerifyServerChunkProtoSchema(api))
+            {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableDbPruneOptimization), "PruneBackgroundLambda", false, "ServerChunk protobuf schema mismatch");
                 return;
+            }
 
             var commandsType = AccessTools.TypeByName("Vintagestory.Server.ServerSystemSupplyChunkCommands");
             if (commandsType == null)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableDbPruneOptimization), "PruneBackgroundLambda", false, "ServerSystemSupplyChunkCommands type not found");
                 api?.Logger.Warning("[Tungsten] [DbPrune] ServerSystemSupplyChunkCommands type not found");
                 return;
             }
@@ -101,6 +106,7 @@ namespace Tungsten
             var bgLambda = ResolvePruneBackgroundLambda(commandsType);
             if (bgLambda == null)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableDbPruneOptimization), "PruneBackgroundLambda", false, "prune background lambda not found or ambiguous");
                 api?.Logger.Warning("[Tungsten] [DbPrune] prune background lambda not found or ambiguous");
                 return;
             }
@@ -108,6 +114,7 @@ namespace Tungsten
             var bindings = TryBindClosureFields(bgLambda.DeclaringType);
             if (bindings == null)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableDbPruneOptimization), "PruneBackgroundLambda", false, "prune closure fields could not be bound");
                 api?.Logger.Warning("[Tungsten] [DbPrune] Could not bind prune closure fields; leaving vanilla behavior");
                 return;
             }
@@ -115,11 +122,13 @@ namespace Tungsten
             var targetForAll = AccessTools.Method(typeof(GameDatabase), nameof(GameDatabase.ForAllChunks), new[] { typeof(Action<DbChunk>) });
             if (targetForAll == null)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableDbPruneOptimization), "PruneBackgroundLambda", false, "GameDatabase.ForAllChunks not found");
                 api?.Logger.Warning("[Tungsten] [DbPrune] GameDatabase.ForAllChunks not found; leaving vanilla behavior");
                 return;
             }
 
             forAllChunksMethod = targetForAll;
+            transpilerMatched = false;
             try
             {
                 harmony.Patch(
@@ -127,6 +136,7 @@ namespace Tungsten
                     transpiler: new HarmonyMethod(typeof(DbPruneOptimizer), nameof(PruneBackgroundLambda_Transpiler))
                 );
                 boundFields = bindings;
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableDbPruneOptimization), "PruneBackgroundLambda", transpilerMatched, transpilerMatched ? null : "transpiler did not replace ForAllChunks");
             }
             catch
             {
@@ -142,6 +152,7 @@ namespace Tungsten
         {
             boundFields = null;
             forAllChunksMethod = null;
+            transpilerMatched = false;
         }
 
         private static bool VerifyServerChunkProtoSchema(ICoreServerAPI api)
@@ -299,6 +310,7 @@ namespace Tungsten
 
             if (targetForAll == null || replacementCall == null)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableDbPruneOptimization), "PruneBackgroundLambda", false, "transpiler methods could not be resolved");
                 TungstenMod.Instance?.Api?.Logger.Warning("[Tungsten] [DbPrune] Could not resolve transpiler methods. Optimization disabled.");
                 return codes;
             }
@@ -317,6 +329,7 @@ namespace Tungsten
 
             if (matches != 1)
             {
+                OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableDbPruneOptimization), "PruneBackgroundLambda", false, $"expected 1 ForAllChunks call, found {matches}");
                 TungstenMod.Instance?.Api?.Logger.Warning($"[Tungsten] [DbPrune] Expected 1 ForAllChunks call, found {matches}. Optimization disabled.");
                 return codes;
             }
@@ -330,6 +343,7 @@ namespace Tungsten
 
             codes[matchIndex] = loadClosure;
             codes.Insert(matchIndex + 1, callOptimized);
+            transpilerMatched = true;
             return codes;
         }
 

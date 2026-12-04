@@ -94,6 +94,7 @@ public static class BulkEntityAttributesPacketOptimizer
         if (targetGetBulkMethod == null || targetSendPacketMethod == null ||
             sendAttrsMethod == null || sendBulkHelperMethod == null)
         {
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBulkEntityAttributesPacketOptimization), "SendAttributesViaTCP", false, "required target method not found");
             Disable("target methods not found");
             return;
         }
@@ -117,6 +118,7 @@ public static class BulkEntityAttributesPacketOptimizer
         }
         catch (Exception ex)
         {
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBulkEntityAttributesPacketOptimization), "SendAttributesViaTCP", false, ex.Message);
             Disable($"patch failed: {ex.Message}");
             return;
         }
@@ -124,6 +126,7 @@ public static class BulkEntityAttributesPacketOptimizer
         if (!transpilerMatched)
         {
             harmony.Unpatch(sendAttrsMethod, transpilerMethod);
+            OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBulkEntityAttributesPacketOptimization), "SendAttributesViaTCP", false, $"expected 1 bulk-send sequence, found {transpilerMatchCount}");
             Disable($"SendAttributesViaTCP: expected 1 bulk-send sequence, found {transpilerMatchCount}");
             return;
         }
@@ -131,6 +134,7 @@ public static class BulkEntityAttributesPacketOptimizer
         ThreadLocal<ThreadState> created = null;
         ThreadLocalRegistry.Register(ref created, static () => new ThreadState());
         Volatile.Write(ref threadLocalState, created);
+        OptimizationStartupStatus.RecordTarget(nameof(TungstenConfig.EnableBulkEntityAttributesPacketOptimization), "SendAttributesViaTCP", true);
     }
 
     public static IEnumerable<CodeInstruction> SendAttributesViaTCP_Transpiler(IEnumerable<CodeInstruction> instructions)
