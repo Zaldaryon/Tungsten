@@ -69,11 +69,11 @@ If you'd like to support my mods and need a server of your own, check out:
   - patches `RecipeBase.MergeStacks` and `RecipeBase.MatchWildcardIngredients`
   - eliminates LINQ iterator allocations in crafting recipe matching
 - `ServerMainLinqOptimization`:
-  - builds `AllOnlinePlayers` from the typed `Clients.Values` snapshot and returns the same `ServerPlayer[]` shape as vanilla
-  - leaves `AllPlayers` on vanilla's `PlayersByUid.Values.ToArray()` path
+  - patches `ServerMain.AllOnlinePlayers` (leaving `ServerMain.AllPlayers` unpatched because vanilla `PlayersByUid.Values.ToArray()` is already optimal)
+  - iterates `Clients.Values` directly as `IList<ConnectedClient>` without `IDictionary` boxing or LINQ iterators; when every connected client has a player, it returns one `ServerPlayer[]` allocation
 - `BroadcastLinqOptimization` (v1.3.1):
-  - patches the byte-array and UDP broadcast overloads with typed `Clients.Values` loops
-  - uses vanilla's player send methods and leaves `Packet_Server` serialization and broadcasts on the vanilla path
+  - patches `ServerMain.BroadcastArbitraryPacket(byte[], params IServerPlayer[])` and `ServerMain.BroadcastArbitraryUdpPacket(Packet_UdpPacket, params IServerPlayer[])`
+  - iterates `Clients.Values` directly without `IDictionary` boxing and eliminates LINQ `Any()`/`All()` closure allocations in player filtering
 - `BulkEntityAttributesPacketOptimization` (v1.3.1):
   - patches `PhysicsManager.SendAttributesViaTCP` (leaving `ServerPackets.GetBulkEntityAttributesPacket` unpatched)
   - reuses per-thread `Packet_Server`, `Packet_BulkEntityAttributes`, and typed update arrays synchronously across `SendPacket`, clearing element references and trimming oversized buffers in `finally`

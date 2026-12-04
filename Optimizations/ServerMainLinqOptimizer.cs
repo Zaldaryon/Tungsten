@@ -1,5 +1,6 @@
 using HarmonyLib;
 using System;
+using System.Collections.Generic;
 using Vintagestory.API.Common;
 using Vintagestory.API.Server;
 using Vintagestory.Server;
@@ -7,8 +8,12 @@ using Vintagestory.Server;
 namespace Tungsten.Optimizations;
 
 /// <summary>
-/// Builds AllOnlinePlayers from the typed Clients.Values snapshot without LINQ iterator allocations.
-/// AllPlayers already uses PlayersByUid.Values.ToArray() in vanilla and is left unpatched.
+/// Eliminates LINQ iterator allocations in ServerMain.AllOnlinePlayers by iterating
+/// CachingConcurrentDictionary.Values directly as IList&lt;ConnectedClient&gt; without
+/// IDictionary boxing or LINQ iterators. The common case with a player for every client
+/// returns one ServerPlayer[] allocation.
+/// ServerMain.AllPlayers is intentionally left unpatched because vanilla
+/// PlayersByUid.Values.ToArray() already copies in a single array allocation.
 /// </summary>
 public static class ServerMainLinqOptimizer
 {
@@ -17,68 +22,95 @@ public static class ServerMainLinqOptimizer
 
     public static void Initialize(ICoreServerAPI serverApi, Harmony harmony)
     {
-        var getter = AccessTools.PropertyGetter(typeof(ServerMain), "AllOnlinePlayers");
-        if (getter != null)
+        var getter = AccessTools.PropertyGetter(typeof(ServerMain), nameof(ServerMain.AllOnlinePlayers));
+        var prefix = AccessTools.Method(
+            typeof(ServerMainLinqOptimizer),
+            nameof(AllOnlinePlayersCore_Prefix),
+            new[] { typeof(ServerMain), typeof(IPlayer[]).MakeByRefType() });
+
+        if (getter == null || prefix == null)
         {
-            harmony.Patch(getter,
-                prefix: new HarmonyMethod(typeof(ServerMainLinqOptimizer), nameof(AllOnlinePlayers_Prefix)));
+            Disable("target getter or prefix not found");
+            return;
+        }
+
+        try
+        {
+            harmony.Patch(getter, prefix: new HarmonyMethod(prefix));
+        }
+        catch (Exception ex)
+        {
+            Disable($"patch failed: {ex.Message}");
         }
     }
 
-    public static bool AllOnlinePlayers_Prefix(object __instance, ref IPlayer[] __result)
+    private static bool AllOnlinePlayersCore_Prefix(ServerMain __instance, ref IPlayer[] __result)
     {
-        if (__instance is not ServerMain server)
-            return true;
-
-        if (!circuitFlag.IsActive)
+        if (!circuitFlag.IsActive || __instance?.Clients == null)
             return true;
 
         try
         {
+            ICollection<ConnectedClient> values = __instance.Clients.Values;
+            if (values is not IList<ConnectedClient> list)
+                return true;
+
             Diagnostics.DiagServerMainLinq.OnIntercept();
 
-            var clients = server.Clients.Values;
-            int clientCount = clients.Count;
-            if (clientCount == 0)
+            int count = list.Count;
+            if (count == 0)
             {
                 __result = Array.Empty<ServerPlayer>();
                 return false;
             }
 
-            var players = new ServerPlayer[clientCount];
-            int playerCount = 0;
-
-            foreach (ConnectedClient client in clients)
+            var result = new ServerPlayer[count];
+            int validCount = 0;
+            for (int i = 0; i < count; i++)
             {
-                ServerPlayer player = client.Player;
-                if (player == null)
-                    continue;
-
-                players[playerCount++] = player;
+                ConnectedClient client = list[i];
+                var player = client.Player;
+                if (player != null)
+                    result[validCount++] = player;
             }
 
-            if (playerCount == 0)
+            if (validCount == count)
+            {
+                __result = result;
+                return false;
+            }
+
+            if (validCount == 0)
+            {
                 __result = Array.Empty<ServerPlayer>();
-            else if (playerCount != players.Length)
-            {
-                Array.Resize(ref players, playerCount);
-                __result = players;
+                return false;
             }
-            else
-                __result = players;
 
+            var trimmed = new ServerPlayer[validCount];
+            Array.Copy(result, trimmed, validCount);
+            __result = trimmed;
             return false;
         }
         catch (Exception ex)
         {
-            OptimizationRuntimeCircuitBreaker.Disable(CircuitKey, ex.GetType().Name + ": " + ex.Message);
+            Disable(ex.GetType().Name + ": " + ex.Message);
             return true;
         }
+    }
+
+    public static bool AllOnlinePlayers_Prefix(object __instance, ref IPlayer[] __result)
+        => __instance is ServerMain server
+            ? AllOnlinePlayersCore_Prefix(server, ref __result)
+            : true;
+
+    public static bool AllPlayers_Prefix(object __instance, ref IPlayer[] __result) => true;
+
+    private static void Disable(string reason)
+    {
+        OptimizationRuntimeCircuitBreaker.Disable(CircuitKey, reason);
     }
 
     public static void Dispose()
     {
     }
-
-    public static bool AllPlayers_Prefix(object __instance, ref IPlayer[] __result) => true;
 }

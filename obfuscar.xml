@@ -91,6 +91,16 @@
     <SkipMethod type="Tungsten.Optimizations.BulkEntityAttributesPacketOptimizer" name="Initialize" />
     <SkipMethod type="Tungsten.Optimizations.BulkEntityAttributesPacketOptimizer" name="SendAttributesViaTCP_Transpiler" />
     <SkipMethod type="Tungsten.Optimizations.BulkEntityAttributesPacketOptimizer" name="SendBulkEntityAttributes" />
+    <SkipMethod type="Tungsten.Optimizations.ServerMainLinqOptimizer" name="Initialize" />
+    <SkipMethod type="Tungsten.Optimizations.ServerMainLinqOptimizer" name="AllOnlinePlayers_Prefix" />
+    <SkipMethod type="Tungsten.Optimizations.ServerMainLinqOptimizer" name="AllOnlinePlayersCore_Prefix" />
+    <SkipMethod type="Tungsten.Optimizations.BroadcastLinqOptimizer" name="Initialize" />
+    <SkipMethod type="Tungsten.Optimizations.BroadcastLinqOptimizer" name="BroadcastBytes_Prefix" />
+    <SkipMethod type="Tungsten.Optimizations.BroadcastLinqOptimizer" name="BroadcastBytesCore_Prefix" />
+    <SkipMethod type="Tungsten.Optimizations.BroadcastLinqOptimizer" name="BroadcastUdp_Prefix" />
+    <SkipMethod type="Tungsten.Optimizations.BroadcastLinqOptimizer" name="BroadcastUdpCore_Prefix" />
+    <SkipMethod type="Tungsten.Diagnostics.DiagBroadcastLinq" name="OnInterceptAndCapture" />
+    <SkipMethod type="Tungsten.Diagnostics.DiagBroadcastLinq" name="RecordSendPacketCalls" />
   </Module>
 
   <AssemblySearchPath path="$(InPath)" />
