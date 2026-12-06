@@ -34,9 +34,10 @@ resolve_vintage_story() {
         "${VINTAGE_STORY_HOME:-}"
         "${VINTAGE_STORY_PATH:-}"
         "$HOME/Games/vintagestory"
-        "/mnt/c/Users/${USER}/Documents/Misc/Vintagestory"
-        "/mnt/c/Games/VintageStory"
-        "/mnt/c/Program Files/Vintage Story"
+        "$HOME/.local/share/vintagestory"
+        "${XDG_DATA_HOME:-$HOME/.local/share}/vintagestory"
+        "$HOME/.local/share/Vintagestory"
+        "${XDG_DATA_HOME:-$HOME/.local/share}/Vintagestory"
     )
     for candidate in "${candidates[@]}"; do
         if is_vs_root "$candidate"; then
@@ -53,7 +54,6 @@ resolve_vintagestory_data_root() {
         "${VINTAGESTORY_DATA:-}"
         "${XDG_CONFIG_HOME:-$HOME/.config}/VintagestoryData"
         "$HOME/.config/VintagestoryData"
-        "/mnt/c/Users/${USER}/AppData/Roaming/VintagestoryData"
     )
     first_existing_dir "${candidates[@]}"
 }

@@ -14,6 +14,10 @@ If you'd like to support my mods and need a server of your own, check out:
 - Target framework: `net10.0` (Vintage Story 1.22 ships with .NET 10)
 - Validated operational window: `1.22.0+`
 
+## Latest Release
+
+[v1.3.8](https://github.com/Zaldaryon/Tungsten/releases/tag/v1.3.8) was tested with Vintage Story 1.22.7. The minimum game dependency remains 1.22.0.
+
 ## Goals
 - Reduce allocation pressure and GC churn in hot paths.
 - Keep black-box behavior equivalent to vanilla gameplay logic.
