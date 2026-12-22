@@ -52,7 +52,14 @@ namespace Tungsten
                 "Vintagestory.Server.ServerSystemEntitySimulation",
                 "SendEntityDespawns",
                 Array.Empty<string>(),
-                new[] { "b93935cfac4e4a5929c2f9de158a53380f70ee14df8f60f0c7c0f9e045469365" }
+                new[]
+                {
+                    "b93935cfac4e4a5929c2f9de158a53380f70ee14df8f60f0c7c0f9e045469365",
+                    // 1.22.0 and 1.22.1: the same method plus a debug log inside the skipped-tick branch, ahead of the
+                    // three list allocations that the transpiler replaces. The transpiler matches allocations by
+                    // type and local, not by position, so the extra branch does not affect it.
+                    "372e4b4a1f7a8d4a852a4afd3ed83164de6d1c2a049c93194fc93d3149938828"
+                }
             ),
             new SignatureRule(
                 "BlockListReuseOptimization.HandleDirtyAndUpdatedBlocks",
