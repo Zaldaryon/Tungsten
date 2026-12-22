@@ -10,6 +10,13 @@
     <EnableObfuscation>false</EnableObfuscation>
     <RestoreAuditMode>Off</RestoreAuditMode>
   </PropertyGroup>
+  <!--
+    Release builds: map the project directory to /_/ so the PE debug directory (CodeView PDB path)
+    does not embed the build machine's home path. Debug builds are left unchanged.
+  -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <PathMap>$([MSBuild]::EnsureTrailingSlash('$(MSBuildProjectDirectory)'))=/_/</PathMap>
+  </PropertyGroup>
 
   <ItemGroup>
     <Reference Include="VintagestoryAPI">
