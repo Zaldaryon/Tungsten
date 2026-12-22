@@ -636,7 +636,7 @@ namespace Tungsten
                 }
             }
 
-            string version = NormalizeVersion(GameVersion.ShortGameVersion);
+            string version = GetRuntimeGameVersion();
             if (result.DisabledOptimizations == 0)
             {
                 api.Logger.Notification(
@@ -654,6 +654,28 @@ namespace Tungsten
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// Version of the game this server is running. <c>GameVersion.ShortGameVersion</c> is a <c>const</c>, which the
+        /// compiler copies into this assembly, so reading it directly would report the version Tungsten was built
+        /// against. The raw constant is read from the loaded game assembly's metadata instead.
+        /// </summary>
+        internal static string GetRuntimeGameVersion()
+        {
+            try
+            {
+                FieldInfo field = typeof(GameVersion).GetField(nameof(GameVersion.ShortGameVersion), BindingFlags.Public | BindingFlags.Static);
+                if (field != null && field.IsLiteral && field.GetRawConstantValue() is string value && !string.IsNullOrWhiteSpace(value))
+                    return NormalizeVersion(value);
+            }
+            catch (Exception)
+            {
+                // Fall through to the assembly version.
+            }
+
+            Version assemblyVersion = typeof(GameVersion).Assembly.GetName().Version;
+            return assemblyVersion == null ? "unknown" : NormalizeVersion(assemblyVersion.ToString(3));
         }
 
         private static string NormalizeVersion(string version)
@@ -1148,7 +1170,7 @@ namespace Tungsten
             if (api == null)
                 return "Server API unavailable; cannot dump canonical IL signatures.";
 
-            string version = NormalizeVersion(GameVersion.ShortGameVersion);
+            string version = GetRuntimeGameVersion();
             api.Logger.Notification("[Tungsten] [ILSignatureManifest] Dumping canonical IL signatures for version " + version + ":");
 
             var typeCache = new Dictionary<string, Type>(StringComparer.Ordinal);
