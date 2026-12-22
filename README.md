@@ -16,7 +16,7 @@ If you'd like to support my mods and need a server of your own, check out:
 
 ## Latest Release
 
-[v1.3.8](https://github.com/Zaldaryon/Tungsten/releases/tag/v1.3.8) was tested with Vintage Story 1.22.7. The minimum game dependency remains 1.22.0.
+[v1.3.9](https://github.com/Zaldaryon/Tungsten/releases/tag/v1.3.9) was verified on every Vintage Story 1.22 release from 1.22.0 to 1.22.8. The minimum game dependency remains 1.22.0.
 
 ## Goals
 - Reduce allocation pressure and GC churn in hot paths.
